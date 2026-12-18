@@ -21,6 +21,7 @@
       .online-lock-brand strong, .online-lock-brand span { display: block; }
       .online-lock-brand strong { font-size: 17px; }
       .online-lock-brand span { color: rgba(239,248,242,.57); font-size: 10px; font-weight: 700; letter-spacing: .17em; }
+      .online-lock-brand .online-lock-mark { color: #08211b; font-size: 23px; font-weight: 900; letter-spacing: 0; }
       .online-lock-card h1 { margin: 0 0 8px; font-size: 29px; line-height: 1.2; letter-spacing: -.035em; }
       .online-lock-card > p { margin: 0 0 22px; color: rgba(239,248,242,.68); font-size: 13px; line-height: 1.75; }
       .online-lock-card form { display: grid; gap: 13px; }
