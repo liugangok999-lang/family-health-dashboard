@@ -1681,3 +1681,27 @@ body.theme-terracotta .category-title h2 {
   padding-left: var(--page-gutter);
   padding-right: var(--page-gutter);
 }
+
+@media (max-width: 680px) {
+  .top-nav {
+    gap: 1px;
+    padding: 3px;
+  }
+
+  .top-nav-item {
+    padding-inline: 4px;
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 360px) {
+  .top-nav {
+    justify-content: flex-start;
+    overflow-x: auto;
+  }
+
+  .top-nav-item {
+    flex: 0 0 auto;
+    padding-inline: 8px;
+  }
+}

@@ -172,7 +172,7 @@
   };
 
   const ui = {
-    view: "dashboard",
+    view: "key-metrics",
     dashboardMetricId: "m-weight",
     trendCategoryId: "",
     trendMetricId: "m-weight",
@@ -324,7 +324,7 @@
   }
 
   function metricSeed(id, categoryId, name, unit, refMin, refMax, normalText, color, description = "") {
-    return { id, categoryId, name, unit, type: "number", refMin, refMax, normalText, color, description, decimals: 1 };
+    return { id, categoryId, name, unit, type: "number", refMin, refMax, normalText, color, description, decimals: 1, isKey: false, hidden: false };
   }
 
   function normalizeState(raw) {
@@ -335,6 +335,7 @@
       symbol: category.symbol || category.name?.slice(0, 1) || "类",
       color: category.color || PALETTE[index % PALETTE.length],
       description: category.description || "",
+      hidden: Boolean(category.hidden),
     }));
     const cleanMetrics = (list, categories) => (Array.isArray(list) ? list : []).map((metric, index) => ({
       id: metric.id || `m-restored-${index}`,
@@ -348,6 +349,8 @@
       color: metric.color || PALETTE[index % PALETTE.length],
       description: metric.description || "",
       decimals: Number.isInteger(metric.decimals) ? metric.decimals : 1,
+      isKey: Boolean(metric.isKey),
+      hidden: Boolean(metric.hidden),
     }));
     const cleanExams = (list) => (Array.isArray(list) ? list : []).map((exam, index) => ({
       id: exam.id || `e-restored-${index}`,
@@ -574,6 +577,20 @@
     return state.categories.find((category) => category.id === categoryId);
   }
 
+  function isCategoryVisible(category) {
+    return Boolean(category) && !category.hidden;
+  }
+
+  function isMetricVisible(metric) {
+    if (!metric || metric.hidden) return false;
+    const category = getCategory(metric.categoryId);
+    return Boolean(category) && !category.hidden;
+  }
+
+  function visibleMetrics() {
+    return state.metrics.filter(isMetricVisible);
+  }
+
   function getExam(examId) {
     return state.exams.find((exam) => exam.id === examId);
   }
@@ -684,6 +701,7 @@
 
   function pageTitle(view) {
     return {
+      "key-metrics": "关键指标",
       trends: "趋势分析",
       maintenance: "数据维护",
       themes: "外观风格",
@@ -692,8 +710,8 @@
   }
 
   function navigate(view, options = {}) {
-    const available = ["trends", "maintenance", "themes", "settings"];
-    const next = available.includes(view) ? view : "trends";
+    const available = ["key-metrics", "trends", "maintenance", "themes", "settings"];
+    const next = available.includes(view) ? view : "key-metrics";
     ui.view = next;
     if (window.location.hash !== `#${next}`) {
       history.replaceState(null, "", `#${next}`);
@@ -716,7 +734,8 @@
     root.style.animation = "none";
     void root.offsetWidth;
     root.style.animation = "";
-    if (ui.view === "trends") renderTrends(root);
+    if (ui.view === "key-metrics") renderKeyMetrics(root);
+    else if (ui.view === "trends") renderTrends(root);
     else if (ui.view === "maintenance") renderMaintenance(root);
     else if (ui.view === "themes") renderThemes(root);
     else renderSettings(root);
@@ -1157,6 +1176,10 @@
       plus: `<svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5Z"/></svg>`,
       shield: `<svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5.2 3.4 9.2 8 11 4.6-1.8 8-5.8 8-11V5l-8-3Zm0 2.2L18 6.5V11c0 4.1-2.4 7.3-6 9-3.6-1.7-6-4.9-6-9V6.5l6-2.3Z"/></svg>`,
       drag: `<svg viewBox="0 0 24 24"><path d="M8 5h2v2H8V5Zm6 0h2v2h-2V5ZM8 9h2v2H8V9Zm6 0h2v2h-2V9Zm-6 4h2v2H8v-2Zm6 0h2v2h-2v-2Zm-6 4h2v2H8v-2Zm6 0h2v2h-2v-2Z"/></svg>`,
+      star: `<svg viewBox="0 0 24 24"><path d="m22 9.24-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24ZM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4Z"/></svg>`,
+      starFilled: `<svg viewBox="0 0 24 24"><path d="m22 9.24-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24Z"/></svg>`,
+      eye: `<svg viewBox="0 0 24 24"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5ZM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5Zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3Z"/></svg>`,
+      eyeOff: `<svg viewBox="0 0 24 24"><path d="M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7ZM2 4.27l2.28 2.28.46.46C3.08 8.3 1.78 10.02 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27ZM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53-2.76 0-5-2.24-5-5 0-.79.2-1.53.53-2.2Zm4.31-.78 3.15 3.15.02-.16c0-1.66-1.34-3-3-3l-.17.01Z"/></svg>`,
     };
     return icons[name] || "";
   }
@@ -2560,14 +2583,18 @@
 
   function renderCategoryBlock(category, metrics) {
     return `
-      <section class="category-block" style="--cat-color:${esc(category.color)}">
+      <section class="category-block ${category.hidden ? "is-hidden" : ""}" style="--cat-color:${esc(category.color)}">
         <header class="category-block-header">
           <div class="category-identity">
             <span class="category-symbol">${esc(category.symbol || category.name.slice(0, 1))}</span>
-            <div><strong>${esc(category.name)}</strong><span>${esc(category.description || `${metrics.length} 项指标`)} · ${metrics.length} 项</span></div>
+            <div>
+              <strong>${esc(category.name)}${category.hidden ? `<span class="visibility-badge">已隐藏</span>` : ""}</strong>
+              <span>${esc(category.description || `${metrics.length} 项指标`)} · ${metrics.length} 项${category.hidden ? " · 展示页不可见" : ""}</span>
+            </div>
           </div>
           <div class="inline-actions">
             <button class="ghost-button" type="button" data-metric-action="add-in-category" data-id="${category.id}">${icon("plus")}添加指标</button>
+            <button class="small-icon-button visibility-toggle ${category.hidden ? "is-off" : ""}" type="button" title="${category.hidden ? "显示分类" : "隐藏分类"}" aria-pressed="${!category.hidden}" data-metric-action="toggle-category-visibility" data-id="${category.id}">${icon(category.hidden ? "eyeOff" : "eye")}</button>
             <button class="small-icon-button" type="button" title="编辑分类" data-metric-action="edit-category" data-id="${category.id}">${icon("edit")}</button>
             <button class="small-icon-button danger" type="button" title="删除分类" data-metric-action="delete-category" data-id="${category.id}">${icon("trash")}</button>
           </div>
@@ -2575,16 +2602,21 @@
         ${
           metrics.length
             ? `<div class="metric-list">${metrics.map((metric) => `
-                <div class="metric-row" data-metric-row data-metric-id="${esc(metric.id)}">
+                <div class="metric-row ${metric.hidden ? "is-hidden" : ""}" data-metric-row data-metric-id="${esc(metric.id)}">
                   <div class="metric-main">
                     <button class="metric-drag-handle" type="button" title="拖动排序" aria-label="拖动 ${esc(metric.name)} 排序">${icon("drag")}</button>
                     <i class="metric-color" style="--metric-color:${esc(metric.color)}"></i>
-                    <div><strong>${esc(metric.name)}</strong><span>${esc(metric.description || "暂无说明")}</span></div>
+                    <div>
+                      <strong>${esc(metric.name)}${metric.isKey ? `<span class="metric-key-badge">${icon("starFilled")}关键</span>` : ""}${metric.hidden ? `<span class="visibility-badge">已隐藏</span>` : ""}</strong>
+                      <span>${esc(metric.description || "暂无说明")}${metric.hidden ? " · 展示页不可见" : ""}</span>
+                    </div>
                   </div>
                   <span class="metric-unit">${esc(metric.unit || "无单位")}</span>
                   <span class="metric-ref">${metric.type === "text" ? `期望：${esc(metric.normalText || "未设置")}` : `${getReferenceText(metric)} ${esc(metric.unit)}`}</span>
                   <span class="source-badge">${metric.type === "text" ? "文字结果" : "数值指标"}</span>
                   <div class="row-actions">
+                    <button class="small-icon-button key-toggle ${metric.isKey ? "active" : ""}" type="button" title="${metric.isKey ? "取消关键指标" : "设为关键指标"}" aria-pressed="${Boolean(metric.isKey)}" data-metric-action="toggle-key" data-id="${metric.id}">${icon(metric.isKey ? "starFilled" : "star")}</button>
+                    <button class="small-icon-button visibility-toggle ${metric.hidden ? "is-off" : ""}" type="button" title="${metric.hidden ? "显示指标" : "隐藏指标"}" aria-pressed="${!metric.hidden}" data-metric-action="toggle-metric-visibility" data-id="${metric.id}">${icon(metric.hidden ? "eyeOff" : "eye")}</button>
                     <button class="small-icon-button" type="button" title="编辑指标" data-metric-action="edit-metric" data-id="${metric.id}">${icon("edit")}</button>
                     <button class="small-icon-button danger" type="button" title="删除指标" data-metric-action="delete-metric" data-id="${metric.id}">${icon("trash")}</button>
                   </div>
@@ -2598,8 +2630,41 @@
     if (action === "add-in-category") openMetricModal(null, id);
     if (action === "edit-category") openCategoryModal(id);
     if (action === "delete-category") deleteCategory(id);
+    if (action === "toggle-category-visibility") toggleCategoryVisibility(id);
     if (action === "edit-metric") openMetricModal(id);
     if (action === "delete-metric") deleteMetric(id);
+    if (action === "toggle-key") toggleKeyMetric(id);
+    if (action === "toggle-metric-visibility") toggleMetricVisibility(id);
+  }
+
+  function toggleKeyMetric(metricId) {
+    const metric = getMetric(metricId);
+    if (!metric) return;
+    metric.isKey = !metric.isKey;
+    state.isDemo = false;
+    saveState();
+    render();
+    showToast(metric.isKey ? `已将「${metric.name}」设为关键指标` : `已取消「${metric.name}」的关键指标`);
+  }
+
+  function toggleMetricVisibility(metricId) {
+    const metric = getMetric(metricId);
+    if (!metric) return;
+    metric.hidden = !metric.hidden;
+    state.isDemo = false;
+    saveState();
+    render();
+    showToast(metric.hidden ? `已隐藏指标「${metric.name}」` : `已显示指标「${metric.name}」`);
+  }
+
+  function toggleCategoryVisibility(categoryId) {
+    const category = getCategory(categoryId);
+    if (!category) return;
+    category.hidden = !category.hidden;
+    state.isDemo = false;
+    saveState();
+    render();
+    showToast(category.hidden ? `已隐藏分类「${category.name}」` : `已显示分类「${category.name}」`);
   }
 
   function reorderMetric(draggedId, targetId) {
@@ -2691,6 +2756,12 @@
               ${PALETTE.map((color) => `<button class="color-option ${color === selectedColor ? "selected" : ""}" type="button" style="background:${color}" data-color="${color}" aria-label="选择颜色 ${color}"></button>`).join("")}
             </div>
           </div>
+          <div class="form-field full">
+            <label class="check-field" for="categoryHidden">
+              <input id="categoryHidden" type="checkbox" ${existing?.hidden ? "checked" : ""} />
+              <span><strong>隐藏此分类</strong><small>隐藏后不在关键指标、趋势分析和全部指标页展示；分类下的数据和维护入口仍保留。</small></span>
+            </label>
+          </div>
         </div>
         <div class="modal-footer">
           <button class="ghost-button" type="button" data-close-modal>取消</button>
@@ -2716,6 +2787,7 @@
         existing.symbol = document.getElementById("categorySymbol").value.trim() || name.slice(0, 1);
         existing.description = document.getElementById("categoryDescription").value.trim();
         existing.color = document.getElementById("categoryColor").value;
+        existing.hidden = document.getElementById("categoryHidden").checked;
       } else {
         state.categories.push({
           id: uid("c"),
@@ -2723,6 +2795,7 @@
           symbol: document.getElementById("categorySymbol").value.trim() || name.slice(0, 1),
           description: document.getElementById("categoryDescription").value.trim(),
           color: document.getElementById("categoryColor").value,
+          hidden: document.getElementById("categoryHidden").checked,
         });
       }
       state.isDemo = false;
@@ -2789,6 +2862,16 @@
               ${PALETTE.map((color) => `<button class="color-option ${color === selectedColor ? "selected" : ""}" type="button" style="background:${color}" data-color="${color}" aria-label="选择颜色 ${color}"></button>`).join("")}
             </div>
           </div>
+          <div class="form-field full">
+            <label class="check-field" for="metricIsKey">
+              <input id="metricIsKey" type="checkbox" ${existing?.isKey ? "checked" : ""} />
+              <span><strong>设为关键指标</strong><small>关键指标会显示在顶部“关键指标”页的汇总表和趋势图中。</small></span>
+            </label>
+            <label class="check-field" for="metricHidden">
+              <input id="metricHidden" type="checkbox" ${existing?.hidden ? "checked" : ""} />
+              <span><strong>隐藏此指标</strong><small>隐藏后不在关键指标、趋势分析和全部指标页展示；记录数据仍保留。</small></span>
+            </label>
+          </div>
         </div>
         <div class="modal-footer">
           <button class="ghost-button" type="button" data-close-modal>取消</button>
@@ -2835,6 +2918,8 @@
         description: document.getElementById("metricDescription").value.trim(),
         color: document.getElementById("metricColor").value,
         decimals: existing?.decimals ?? 1,
+        isKey: document.getElementById("metricIsKey").checked,
+        hidden: document.getElementById("metricHidden").checked,
       };
       if (existing) Object.assign(existing, data);
       else state.metrics.push({ id: uid("m"), ...data });
@@ -2947,8 +3032,139 @@
     });
   }
 
+  function latestTextMetricResult(metricId) {
+    for (const exam of sortedExamsDescending()) {
+      const value = exam.values?.[metricId]?.value;
+      if (value !== undefined && value !== null && String(value).trim() !== "") {
+        return { value, date: exam.date, title: exam.title };
+      }
+    }
+    return null;
+  }
+
+  function renderKeyMetrics(root) {
+    const keyMetrics = state.metrics.filter((metric) => metric.isKey && isMetricVisible(metric));
+    const openSettings = () => navigate("settings");
+
+    if (!keyMetrics.length) {
+      root.innerHTML = `
+        <div class="section-heading key-metrics-heading">
+          <h2>关键指标</h2>
+          <p>集中查看重点指标的数据和长期趋势。</p>
+        </div>
+        <section class="content-card key-metrics-empty">
+          <div class="empty-state">
+            <div class="empty-illustration">${icon("star")}</div>
+            <h3>还没有关键指标</h3>
+            <p>在“系统设置 → 分类与指标”中点击星标，或将指标编辑为关键指标后，这里会展示汇总表和趋势图。</p>
+            <button class="primary-button" type="button" id="emptyManageKeyMetrics">${icon("edit")}去设置关键指标</button>
+          </div>
+        </section>`;
+      root.querySelector("#emptyManageKeyMetrics")?.addEventListener("click", openSettings);
+      return;
+    }
+
+    const details = keyMetrics.map((metric) => {
+      const category = getCategory(metric.categoryId);
+      const points = metric.type === "number" ? metricValues(metric.id) : [];
+      const latest = metric.type === "number" ? points.at(-1) || null : latestTextMetricResult(metric.id);
+      const previous = metric.type === "number" ? points.at(-2) || null : null;
+      const latestNumber = metric.type === "number" ? toNumber(latest?.value) : null;
+      const previousNumber = metric.type === "number" ? toNumber(previous?.value) : null;
+      const delta = latestNumber !== null && previousNumber !== null ? latestNumber - previousNumber : null;
+      const status = latest ? getStatus(metric, latest.value) : { code: "missing", label: "未记录" };
+      return { metric, category, points, latest, previous, delta, status };
+    });
+
+    const rows = details.map(({ metric, category, latest, delta, status }) => {
+      const hasChart = metric.type === "number";
+      const deltaText = delta === null ? "—" : `${delta > 0 ? "+" : ""}${formatNumber(delta, 2)}`;
+      return `<tr class="${hasChart ? "key-row-clickable" : ""}" ${hasChart ? `data-key-jump="${esc(metric.id)}" tabindex="0"` : ""}>
+        <td>
+          <div class="key-metric-name">
+            <i style="--metric-color:${esc(metric.color || category?.color || "var(--primary)")}"></i>
+            <div><strong>${esc(metric.name)}</strong><span>${esc(category?.name || "未分类")}</span></div>
+          </div>
+        </td>
+        <td><span class="key-latest-value"><strong>${latest ? formatValue(metric, latest.value) : "—"}</strong>${latest && metric.unit ? `<small>${esc(metric.unit)}</small>` : ""}</span></td>
+        <td><span class="status-badge status-${status.code}">${esc(status.label)}</span></td>
+        <td><span class="key-delta ${delta > 0 ? "is-up" : delta < 0 ? "is-down" : ""}">${deltaText}</span></td>
+        <td><span class="key-reference">${getReferenceText(metric)}${metric.type === "number" && metric.unit ? ` ${esc(metric.unit)}` : ""}</span></td>
+        <td><span class="key-date">${latest ? formatShortDate(latest.date) : "—"}</span></td>
+      </tr>`;
+    }).join("");
+
+    const numericDetails = details.filter(({ metric }) => metric.type === "number");
+    const charts = numericDetails.map(({ metric, category, points, latest, status }) => `
+      <article class="content-card key-trend-card" id="key-chart-${esc(metric.id)}" style="--metric-color:${esc(metric.color || category?.color || "var(--primary)")}">
+        <header class="key-trend-card-head">
+          <div>
+            <span class="eyebrow">${esc(category?.name || "未分类")}</span>
+            <h3>${esc(metric.name)}趋势</h3>
+          </div>
+          <div class="key-trend-latest">
+            <strong>${latest ? `${formatValue(metric, latest.value)} <small>${esc(metric.unit || "")}</small>` : "—"}</strong>
+            <span class="status-badge status-${status.code}">${esc(status.label)}</span>
+          </div>
+        </header>
+        <div class="key-trend-chart">${lineChartSvg(points, metric, { height: 240, unique: `key-${metric.id}`, showAverage: true })}</div>
+        <footer class="key-trend-foot">${points.length} 次有效记录 · 参考区间 ${getReferenceText(metric)} ${esc(metric.unit || "")}</footer>
+      </article>`).join("");
+
+    root.innerHTML = `
+      <div class="section-heading key-metrics-heading">
+        <h2>关键指标</h2>
+        <p>集中查看重点指标的最新结果与长期趋势。</p>
+        <div class="key-heading-actions">
+          <span class="count-badge">${keyMetrics.length} 项关键指标</span>
+          <button class="secondary-button compact" type="button" id="manageKeyMetricsButton">${icon("edit")}管理关键指标</button>
+        </div>
+      </div>
+
+      <section class="content-card key-metrics-table-card">
+        <div class="card-header">
+          <div><h3>关键指标总览</h3><p>点击数值型指标可快速定位到下方趋势图。</p></div>
+        </div>
+        <div class="table-scroll">
+          <table class="key-metrics-table">
+            <thead><tr><th>指标</th><th>最新值</th><th>状态</th><th>较上次</th><th>参考范围</th><th>最近日期</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="key-trends-section">
+        <div class="key-trends-heading">
+          <div><h3>关键指标趋势</h3><p>虚线为平均值，红色圆点表示异常结果；文字型关键指标仅在上方表格中展示。</p></div>
+        </div>
+        ${numericDetails.length
+          ? `<div class="key-trend-grid">${charts}</div>`
+          : `<div class="content-card"><div class="empty-state"><div class="empty-illustration">${icon("chart")}</div><h3>暂无趋势图</h3><p>当前关键指标都是文字结果，添加数值型关键指标后会在这里显示趋势图。</p></div></div>`}
+      </section>`;
+
+    root.querySelector("#manageKeyMetricsButton")?.addEventListener("click", openSettings);
+    root.querySelectorAll("[data-key-jump]").forEach((row) => {
+      const jump = () => {
+        const card = document.getElementById(`key-chart-${row.dataset.keyJump}`);
+        if (!card) return;
+        card.scrollIntoView({ behavior: "smooth", block: "center" });
+        card.classList.remove("key-chart-flash");
+        void card.offsetWidth;
+        card.classList.add("key-chart-flash");
+      };
+      row.addEventListener("click", jump);
+      row.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          jump();
+        }
+      });
+    });
+    bindChartTooltips(root);
+  }
+
   function renderTrends(root) {
-    const numericMetrics = state.metrics.filter((metric) => metric.type === "number");
+    const numericMetrics = visibleMetrics().filter((metric) => metric.type === "number");
     if (!numericMetrics.length) {
       root.innerHTML = `<div class="content-card"><div class="empty-state"><div class="empty-illustration">${icon("chart")}</div><h3>还没有数值指标</h3><p>创建数值类型的指标并记录体检结果后，就能查看长期趋势和变化。</p><button class="primary-button" type="button" id="trendsAddMetric">新建数值指标</button></div></div>`;
       document.getElementById("trendsAddMetric")?.addEventListener("click", () => openMetricModal());
@@ -2956,6 +3172,7 @@
     }
 
     const trendCategories = state.categories
+      .filter(isCategoryVisible)
       .map((category) => ({
         ...category,
         metrics: numericMetrics.filter((metric) => metric.categoryId === category.id),
@@ -3518,7 +3735,7 @@
     });
     window.addEventListener("hashchange", () => {
       const hash = window.location.hash.replace("#", "");
-      if (["trends", "maintenance", "themes", "settings"].includes(hash) && hash !== ui.view) {
+      if (["key-metrics", "trends", "maintenance", "themes", "settings"].includes(hash) && hash !== ui.view) {
         navigate(hash, { scroll: false });
       }
     });
@@ -3528,7 +3745,7 @@
     applyTheme(state.theme);
     bindGlobalEvents();
     const initialView = window.location.hash.replace("#", "");
-    ui.view = ["trends", "maintenance", "themes", "settings"].includes(initialView) ? initialView : "trends";
+    ui.view = ["key-metrics", "trends", "maintenance", "themes", "settings"].includes(initialView) ? initialView : "key-metrics";
     const title = pageTitle(ui.view);
     const pageTitleElement = document.getElementById("pageTitle");
     if (pageTitleElement) pageTitleElement.textContent = title;

@@ -4829,3 +4829,380 @@ body.metric-sorting * {
   padding-left: var(--page-gutter);
   padding-right: var(--page-gutter);
 }
+
+/* Key metrics page */
+.section-heading.key-metrics-heading {
+  align-items: baseline;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-bottom: 14px;
+}
+
+.key-metrics-heading h2,
+.key-metrics-heading p {
+  margin: 0;
+}
+
+.key-metrics-heading p {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.key-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.key-heading-actions .secondary-button {
+  min-height: 36px;
+  padding-inline: 12px;
+}
+
+.key-metrics-empty .empty-state {
+  padding: 58px 20px;
+}
+
+.key-metrics-table-card {
+  overflow: hidden;
+  margin-bottom: 22px;
+  padding: 0;
+}
+
+.key-metrics-table-card .card-header {
+  margin-bottom: 12px;
+  padding: 18px 20px 0;
+}
+
+.key-metrics-table {
+  width: 100%;
+  min-width: 780px;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.key-metrics-table th {
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-3);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 10px 16px;
+  white-space: nowrap;
+}
+
+.key-metrics-table td {
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 84%, transparent);
+  padding: 12px 16px;
+  vertical-align: middle;
+}
+
+.key-metrics-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.key-row-clickable {
+  cursor: pointer;
+}
+
+.key-row-clickable:hover td,
+.key-row-clickable:focus-visible td {
+  background: var(--surface-2);
+}
+
+.key-metric-name {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.key-metric-name > i {
+  width: 5px;
+  height: 28px;
+  flex: 0 0 5px;
+  border-radius: 99px;
+  background: var(--metric-color);
+}
+
+.key-metric-name strong,
+.key-metric-name span {
+  display: block;
+}
+
+.key-metric-name strong {
+  font-size: 13px;
+}
+
+.key-metric-name span {
+  margin-top: 1px;
+  color: var(--ink-3);
+  font-size: 10px;
+}
+
+.key-latest-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.key-latest-value strong {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+}
+
+.key-latest-value small {
+  color: var(--ink-3);
+  font-size: 10px;
+}
+
+.key-delta {
+  font-variant-numeric: tabular-nums;
+  font-weight: 750;
+}
+
+.key-delta.is-up,
+.key-delta.is-down {
+  color: var(--ink-2);
+}
+
+.key-reference,
+.key-date {
+  color: var(--ink-2);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.key-trends-heading {
+  margin-bottom: 12px;
+}
+
+.key-trends-heading h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.key-trends-heading p {
+  margin: 4px 0 0;
+  color: var(--ink-3);
+  font-size: 11px;
+}
+
+.key-trend-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.key-trend-card {
+  scroll-margin-top: 90px;
+  border-top: 3px solid var(--metric-color);
+  padding: 18px;
+  transition: box-shadow 0.3s ease;
+}
+
+.key-trend-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.key-trend-card-head h3 {
+  margin: 2px 0 0;
+  font-size: 16px;
+}
+
+.key-trend-latest {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.key-trend-latest > strong {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.key-trend-latest small {
+  color: var(--ink-3);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.key-trend-chart .empty-state {
+  padding: 32px 12px;
+}
+
+.key-trend-foot {
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  padding-top: 9px;
+  color: var(--ink-3);
+  font-size: 10px;
+}
+
+.key-chart-flash {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--metric-color) 36%, transparent), var(--shadow-md);
+}
+
+/* Maintenance visibility and key metric controls */
+.visibility-badge,
+.metric-key-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 750;
+  margin-left: 5px;
+  padding: 2px 6px;
+  vertical-align: 1px;
+}
+
+.visibility-badge {
+  background: var(--surface-3);
+  color: var(--ink-3);
+}
+
+.metric-key-badge {
+  background: var(--accent-soft);
+  color: color-mix(in srgb, var(--warning) 78%, var(--ink));
+}
+
+.metric-key-badge svg {
+  width: 10px;
+  height: 10px;
+}
+
+.category-block.is-hidden,
+.metric-row.is-hidden {
+  background: color-mix(in srgb, var(--surface-3) 36%, transparent);
+}
+
+.category-block.is-hidden .category-identity,
+.metric-row.is-hidden .metric-main {
+  opacity: 0.62;
+}
+
+.small-icon-button.key-toggle.active {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.small-icon-button.visibility-toggle.is-off {
+  background: var(--surface-3);
+  color: var(--ink-3);
+}
+
+.check-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  padding: 11px 12px;
+  cursor: pointer;
+}
+
+.form-field .check-field + .check-field {
+  margin-top: 8px;
+}
+
+.check-field input {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+  margin: 1px 0 0;
+  accent-color: var(--primary);
+}
+
+.check-field span,
+.check-field strong,
+.check-field small {
+  display: block;
+}
+
+.check-field strong {
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.check-field small {
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.55;
+}
+
+@media (max-width: 1040px) {
+  .key-trend-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 680px) {
+  .key-metrics-heading {
+    align-items: baseline;
+    gap: 2px 10px;
+    margin-bottom: 11px;
+  }
+
+  .key-metrics-heading p {
+    font-size: 11px;
+  }
+
+  .key-heading-actions {
+    width: 100%;
+    justify-content: space-between;
+    margin: 4px 0 0;
+  }
+
+  .key-metrics-table-card .card-header {
+    padding: 15px 15px 0;
+  }
+
+  .key-trend-card {
+    padding: 15px;
+  }
+
+  .key-trend-card-head {
+    flex-direction: column;
+  }
+
+  .key-trend-latest {
+    justify-content: flex-start;
+  }
+
+  .top-nav {
+    gap: 1px;
+    padding: 3px;
+  }
+
+  .top-nav-item {
+    padding-inline: 4px;
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 360px) {
+  .top-nav {
+    justify-content: flex-start;
+    overflow-x: auto;
+  }
+
+  .top-nav-item {
+    flex: 0 0 auto;
+    padding-inline: 8px;
+  }
+}

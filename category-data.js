@@ -64,6 +64,7 @@
       symbol: item.symbol || item.name?.slice(0, 1) || "类",
       color: item.color || "#2f7b69",
       description: item.description || "",
+      hidden: Boolean(item.hidden),
     }));
     const cleanMetrics = (list, categories) => (Array.isArray(list) ? list : []).map((item, index) => ({
       id: item.id || `m-${index}`,
@@ -77,6 +78,8 @@
       color: item.color || "#2f7b69",
       description: item.description || "",
       decimals: Number.isInteger(item.decimals) ? item.decimals : 1,
+      isKey: Boolean(item.isKey),
+      hidden: Boolean(item.hidden),
     }));
     const cleanExams = (list) => (Array.isArray(list) ? list : []).map((item, index) => ({
       id: item.id || `e-${index}`,
@@ -244,7 +247,9 @@
 
   function categoryDates(categoryId) {
     if (!activeProfile) return [];
-    const metricIds = activeProfile.metrics.filter((metric) => metric.categoryId === categoryId).map((metric) => metric.id);
+    const category = activeProfile.categories.find((item) => item.id === categoryId);
+    if (!category || category.hidden) return [];
+    const metricIds = activeProfile.metrics.filter((metric) => metric.categoryId === categoryId && !metric.hidden).map((metric) => metric.id);
     const dates = new Set();
     activeProfile.exams.forEach((exam) => {
       const hasValue = metricIds.some((metricId) => {
@@ -259,9 +264,9 @@
   function visibleCategoryData() {
     if (!activeProfile) return [];
     const query = ui.search.trim().toLowerCase();
-    return activeProfile.categories.map((category) => {
+    return activeProfile.categories.filter((category) => !category.hidden).map((category) => {
       const categoryMatches = query && category.name.toLowerCase().includes(query);
-      const sourceMetrics = activeProfile.metrics.filter((metric) => metric.categoryId === category.id);
+      const sourceMetrics = activeProfile.metrics.filter((metric) => metric.categoryId === category.id && !metric.hidden);
       let metrics = sourceMetrics;
       if (query && !categoryMatches) {
         metrics = sourceMetrics.filter((metric) => {
