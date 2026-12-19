@@ -178,6 +178,10 @@
     trendMetricId: "m-weight",
     trendRange: "all",
     keyDateOrder: "desc",
+    keyDateMode: "all",
+    keyRangeStart: "",
+    keyRangeEnd: "",
+    keySelectedDates: [],
     recordsSearch: "",
     recordsStatus: "all",
     expandedRecordId: null,
@@ -457,6 +461,13 @@
     return state.profiles?.find((profile) => profile.id === state.activeProfileId) || state.profiles?.[0] || null;
   }
 
+  function resetKeyDateFilter() {
+    ui.keyDateMode = "all";
+    ui.keyRangeStart = "";
+    ui.keyRangeEnd = "";
+    ui.keySelectedDates = [];
+  }
+
   function switchProfile(profileId) {
     const target = state.profiles?.find((profile) => profile.id === profileId);
     if (!target || target.id === state.activeProfileId) {
@@ -473,6 +484,7 @@
     ui.dashboardMetricId = metricIdByName("体重") || state.metrics.find((metric) => metric.type === "number")?.id || "";
     ui.trendCategoryId = "";
     ui.trendMetricId = metricIdByName("体重") || state.metrics.find((metric) => metric.type === "number")?.id || "";
+    resetKeyDateFilter();
     ui.recordsSearch = "";
     ui.recordsStatus = "all";
     ui.expandedRecordId = null;
@@ -2472,6 +2484,7 @@
         ui.dashboardMetricId = "";
         ui.trendCategoryId = "";
         ui.trendMetricId = "";
+        resetKeyDateFilter();
         ui.recordsSearch = "";
         ui.recordsStatus = "all";
         ui.expandedRecordId = null;
@@ -2516,6 +2529,7 @@
           ui.dashboardMetricId = metricIdByName("体重") || state.metrics.find((metric) => metric.type === "number")?.id || "";
           ui.trendCategoryId = "";
           ui.trendMetricId = metricIdByName("体重") || state.metrics.find((metric) => metric.type === "number")?.id || "";
+          resetKeyDateFilter();
           ui.recordsSearch = "";
           ui.recordsStatus = "all";
           ui.expandedRecordId = null;
@@ -3074,16 +3088,19 @@
     });
 
     const examRows = sortedExamsDescending();
-    const dateSet = new Set();
-    examRows.forEach((exam) => {
-      if (keyMetrics.some((metric) => {
-        const value = exam.values?.[metric.id]?.value;
-        return value !== undefined && value !== null && String(value).trim() !== "";
-      })) dateSet.add(exam.date);
+    const allAvailableDates = [...new Set(sortedExamsAscending().map((exam) => exam.date))].sort();
+    const selectedDateSet = new Set(ui.keySelectedDates);
+    const filteredAvailableDates = allAvailableDates.filter((date) => {
+      if (ui.keyDateMode === "range") {
+        return (!ui.keyRangeStart || date >= ui.keyRangeStart) && (!ui.keyRangeEnd || date <= ui.keyRangeEnd);
+      }
+      if (ui.keyDateMode === "dates") return selectedDateSet.has(date);
+      return true;
     });
-    const chronologicalDates = [...dateSet].sort();
+    const chronologicalDates = [...filteredAvailableDates].sort();
     const dates = ui.keyDateOrder === "asc" ? chronologicalDates : [...chronologicalDates].reverse();
-    const dateIndex = new Map(chronologicalDates.map((date, index) => [date, index + 1]));
+    const dateIndex = new Map(allAvailableDates.map((date, index) => [date, index + 1]));
+    const filteredDateSet = new Set(filteredAvailableDates);
     const examByDate = new Map(examRows.map((exam) => [exam.date, exam]));
     let recordedValues = 0;
     let abnormalValues = 0;
@@ -3127,21 +3144,28 @@
     }).join("");
 
     const numericDetails = details.filter(({ metric }) => metric.type === "number");
-    const charts = numericDetails.map(({ metric, category, points, latest, status }, index) => `
-      <article class="content-card key-trend-card" id="key-chart-${esc(metric.id)}" style="--metric-color:${esc(metric.color || category?.color || "var(--primary)")}">
-        <header class="key-trend-card-head">
-          <div>
-            <span class="eyebrow">${String(index + 1).padStart(2, "0")} · ${esc(category?.name || "未分类")}</span>
-            <h3>${esc(metric.name)}趋势</h3>
-          </div>
-          <div class="key-trend-latest">
-            <strong>${latest ? `${formatValue(metric, latest.value)} <small>${esc(metric.unit || "")}</small>` : "—"}</strong>
-            <span class="status-badge status-${status.code}">${esc(status.label)}</span>
-          </div>
-        </header>
-        <div class="key-trend-chart">${lineChartSvg(points, metric, { height: 240, unique: `key-${metric.id}`, showAverage: true })}</div>
-        <footer class="key-trend-foot">${points.length} 次有效记录 · 参考区间 ${getReferenceText(metric)} ${esc(metric.unit || "")}</footer>
-      </article>`).join("");
+    const firstAvailableDate = allAvailableDates[0] || "";
+    const lastAvailableDate = allAvailableDates.at(-1) || "";
+    const charts = numericDetails.map(({ metric, category, points }, index) => {
+      const visiblePoints = points.filter((point) => filteredDateSet.has(point.date));
+      const latestVisible = visiblePoints.at(-1) || null;
+      const latestStatus = latestVisible ? getStatus(metric, latestVisible.value) : { code: "missing", label: "未记录" };
+      return `
+        <article class="content-card key-trend-card" id="key-chart-${esc(metric.id)}" style="--metric-color:${esc(metric.color || category?.color || "var(--primary)")}">
+          <header class="key-trend-card-head">
+            <div>
+              <span class="eyebrow">${String(index + 1).padStart(2, "0")} · ${esc(category?.name || "未分类")}</span>
+              <h3>${esc(metric.name)}趋势</h3>
+            </div>
+            <div class="key-trend-latest">
+              <strong>${latestVisible ? `${formatValue(metric, latestVisible.value)} <small>${esc(metric.unit || "")}</small>` : "—"}</strong>
+              <span class="status-badge status-${latestStatus.code}">${esc(latestStatus.label)}</span>
+            </div>
+          </header>
+          <div class="key-trend-chart">${lineChartSvg(visiblePoints, metric, { height: 240, unique: `key-${metric.id}`, showAverage: true })}</div>
+          <footer class="key-trend-foot">${visiblePoints.length} 次有效记录 · 参考区间 ${getReferenceText(metric)} ${esc(metric.unit || "")}</footer>
+        </article>`;
+    }).join("");
 
     root.innerHTML = `
       <div class="section-heading key-metrics-heading">
@@ -3153,9 +3177,53 @@
         </div>
       </div>
 
+      <section class="date-filter-card" aria-label="关键指标日期筛选">
+        <div class="date-filter-head">
+          <div class="date-filter-copy">
+            <span class="date-filter-eyebrow">日期筛选</span>
+            <strong>当前显示 ${dates.length} / ${allAvailableDates.length} 次体检</strong>
+          </div>
+          <div class="segmented-control date-filter-modes" role="group" aria-label="日期筛选方式">
+            <button type="button" data-key-date-mode="all" class="${ui.keyDateMode === "all" ? "active" : ""}">全部日期</button>
+            <button type="button" data-key-date-mode="range" class="${ui.keyDateMode === "range" ? "active" : ""}">日期区间</button>
+            <button type="button" data-key-date-mode="dates" class="${ui.keyDateMode === "dates" ? "active" : ""}">指定日期</button>
+          </div>
+        </div>
+        ${ui.keyDateMode === "range"
+          ? `<div class="date-range-fields">
+              <label><span>开始日期</span><input type="date" id="keyRangeStart" min="${esc(firstAvailableDate)}" max="${esc(lastAvailableDate)}" value="${esc(ui.keyRangeStart || firstAvailableDate)}" /></label>
+              <span class="date-range-sep">至</span>
+              <label><span>结束日期</span><input type="date" id="keyRangeEnd" min="${esc(firstAvailableDate)}" max="${esc(lastAvailableDate)}" value="${esc(ui.keyRangeEnd || lastAvailableDate)}" /></label>
+              <span class="date-filter-count">命中 <strong>${dates.length}</strong> 次体检</span>
+              <button class="ghost-button date-filter-reset" type="button" id="keyDateReset">重置</button>
+            </div>`
+          : ""}
+        ${ui.keyDateMode === "dates"
+          ? `<div class="date-chips-wrap">
+              <div class="date-chips-head">
+                <span>点击日期可选择或取消，已选 <strong>${dates.length}</strong> 个</span>
+                <div class="inline-actions">
+                  <button class="ghost-button" type="button" id="keyDateSelectAll">全选</button>
+                  <button class="ghost-button" type="button" id="keyDateClear">清空</button>
+                  <button class="ghost-button" type="button" id="keyDateReset">重置</button>
+                </div>
+              </div>
+              <div class="date-chip-list">
+                ${allAvailableDates.map((date) => `
+                  <button class="date-chip ${selectedDateSet.has(date) ? "active" : ""}" type="button" data-key-date-chip="${esc(date)}" aria-pressed="${selectedDateSet.has(date)}">
+                    <i></i><span><strong>${esc(formatShortDate(date))}</strong><small>${esc(date)}</small></span>
+                  </button>`).join("")}
+              </div>
+            </div>`
+          : ""}
+        ${ui.keyDateMode === "all"
+          ? `<div class="date-filter-note">${allAvailableDates.length ? `已显示该人员全部 ${allAvailableDates.length} 次体检日期，可切换为日期区间或指定日期。` : "当前人员还没有可筛选的体检日期。"}</div>`
+          : ""}
+      </section>
+
       <section class="key-summary-strip" aria-label="关键指标概览">
         <article class="key-summary-item"><span>关键指标</span><strong>${keyMetrics.length}<small> 项</small></strong><i>重点跟踪</i></article>
-        <article class="key-summary-item"><span>历史日期</span><strong>${dates.length}<small> 次</small></strong><i>${dates.length ? `${formatShortDate(chronologicalDates.at(-1))} 为最近记录` : "暂无记录"}</i></article>
+        <article class="key-summary-item"><span>历史日期</span><strong>${dates.length}<small> 次</small></strong><i>${dates.length ? `${chronologicalDates.at(-1)} 为最近日期` : "暂无记录"}</i></article>
         <article class="key-summary-item"><span>已记录数值</span><strong>${recordedValues}<small> 条</small></strong><i>覆盖全部关键指标</i></article>
         <article class="key-summary-item ${abnormalValues ? "has-alert" : ""}"><span>异常结果</span><strong>${abnormalValues}<small> 条</small></strong><i>${abnormalValues ? "建议重点查看" : "当前无异常记录"}</i></article>
       </section>
@@ -3177,13 +3245,15 @@
                 <thead>
                   <tr>
                     <th class="key-matrix-corner" scope="col">关键指标</th>
-                    ${dates.map((date) => `<th class="key-matrix-date" scope="col"><strong>${esc(formatShortDate(date))}</strong><span>第 ${dateIndex.get(date)} 次</span></th>`).join("")}
+                    ${dates.map((date) => `<th class="key-matrix-date" scope="col"><strong>${esc(date)}</strong><span>第 ${dateIndex.get(date)} 次</span></th>`).join("")}
                   </tr>
                 </thead>
                 <tbody>${matrixRows}</tbody>
               </table>
             </div>`
-          : `<div class="key-matrix-empty"><div class="empty-illustration">${icon("calendar")}</div><h3>还没有关键指标记录</h3><p>在“数据维护”中新增体检或导入资料后，这里会按全部日期显示关键指标。</p></div>`}
+          : allAvailableDates.length
+            ? `<div class="key-matrix-empty"><div class="empty-illustration">${icon("calendar")}</div><h3>当前日期筛选没有匹配日期</h3><p>请调整日期区间，或重新选择要显示的体检日期。</p></div>`
+            : `<div class="key-matrix-empty"><div class="empty-illustration">${icon("calendar")}</div><h3>还没有关键指标记录</h3><p>在“数据维护”中新增体检或导入资料后，这里会按全部日期显示关键指标。</p></div>`}
       </section>
 
       <section class="key-trends-section">
@@ -3195,6 +3265,52 @@
           : `<div class="content-card"><div class="empty-state"><div class="empty-illustration">${icon("chart")}</div><h3>暂无趋势图</h3><p>当前关键指标都是文字结果，添加数值型关键指标后会在这里显示趋势图。</p></div></div>`}
       </section>`;
 
+    root.querySelectorAll("[data-key-date-mode]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const mode = button.dataset.keyDateMode;
+        ui.keyDateMode = ["all", "range", "dates"].includes(mode) ? mode : "all";
+        if (ui.keyDateMode === "range") {
+          if (!ui.keyRangeStart) ui.keyRangeStart = allAvailableDates[0] || "";
+          if (!ui.keyRangeEnd) ui.keyRangeEnd = allAvailableDates.at(-1) || "";
+        }
+        if (ui.keyDateMode === "dates" && ui.keySelectedDates.length === 0) {
+          ui.keySelectedDates = [...allAvailableDates];
+        }
+        render();
+      });
+    });
+    const syncKeyRange = () => {
+      let start = document.getElementById("keyRangeStart")?.value || "";
+      let end = document.getElementById("keyRangeEnd")?.value || "";
+      if (start && end && start > end) [start, end] = [end, start];
+      ui.keyRangeStart = start || allAvailableDates[0] || "";
+      ui.keyRangeEnd = end || allAvailableDates.at(-1) || "";
+      render();
+    };
+    root.querySelector("#keyRangeStart")?.addEventListener("change", syncKeyRange);
+    root.querySelector("#keyRangeEnd")?.addEventListener("change", syncKeyRange);
+    root.querySelector("#keyDateReset")?.addEventListener("click", () => {
+      resetKeyDateFilter();
+      render();
+    });
+    root.querySelectorAll("[data-key-date-chip]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const selected = new Set(ui.keySelectedDates);
+        const date = button.dataset.keyDateChip;
+        if (selected.has(date)) selected.delete(date);
+        else selected.add(date);
+        ui.keySelectedDates = allAvailableDates.filter((item) => selected.has(item));
+        render();
+      });
+    });
+    root.querySelector("#keyDateSelectAll")?.addEventListener("click", () => {
+      ui.keySelectedDates = [...allAvailableDates];
+      render();
+    });
+    root.querySelector("#keyDateClear")?.addEventListener("click", () => {
+      ui.keySelectedDates = [];
+      render();
+    });
     root.querySelector("#manageKeyMetricsButton")?.addEventListener("click", openSettings);
     root.querySelectorAll("[data-key-date-order]").forEach((button) => {
       button.addEventListener("click", () => {

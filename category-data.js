@@ -23,6 +23,11 @@
     search: "",
     onlyRecorded: params.get("recorded") === "1",
     theme: localStorage.getItem(THEME_KEY) || "oat",
+    dateMode: "all",
+    rangeStart: "",
+    rangeEnd: "",
+    selectedDates: [],
+    trendMetricId: "",
   };
 
   let dataset = loadDataset();
@@ -220,6 +225,84 @@
     });
   }
 
+  function lineChartSvg(points, metric, options = {}) {
+    if (!points.length) {
+      return `<div class="empty-state category-chart-empty"><div class="empty-illustration"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5h2v12h14v2H4Zm4-3V9h3v7H8Zm5 0V5h3v11h-3Zm5 0v-5h2v5h-2Z"/></svg></div><h3>当前日期筛选下暂无趋势数据</h3><p>请调整日期范围或重新选择体检日期。</p></div>`;
+    }
+    const width = 780;
+    const height = options.height || 290;
+    const margin = { top: 20, right: 24, bottom: 42, left: 56 };
+    const plotW = width - margin.left - margin.right;
+    const plotH = height - margin.top - margin.bottom;
+    const values = points.map((point) => point.value);
+    const bounds = [...values];
+    if (metric?.refMin !== null && metric?.refMin !== undefined) bounds.push(metric.refMin);
+    if (metric?.refMax !== null && metric?.refMax !== undefined) bounds.push(metric.refMax);
+    let min = Math.min(...bounds);
+    let max = Math.max(...bounds);
+    const initialSpan = Math.max(max - min, Math.abs(max) * 0.08, 1);
+    min -= initialSpan * 0.12;
+    max += initialSpan * 0.12;
+    const span = max - min || 1;
+    const times = points.map((point) => new Date(`${point.date}T00:00:00`).getTime());
+    const minTime = Math.min(...times);
+    const maxTime = Math.max(...times);
+    const xScale = (time) => margin.left + (maxTime === minTime ? plotW / 2 : ((time - minTime) / (maxTime - minTime)) * plotW);
+    const yScale = (value) => margin.top + ((max - value) / span) * plotH;
+    const coords = points.map((point, index) => ({ ...point, x: xScale(times[index]), y: yScale(point.value) }));
+    const path = coords.map((point, index) => `${index === 0 ? "M" : "L"} ${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(" ");
+    const area = `${path} L ${coords.at(-1).x.toFixed(1)} ${(margin.top + plotH).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(margin.top + plotH).toFixed(1)} Z`;
+    const gradientId = `category-area-${options.unique || "trend"}`;
+    const chartColor = metric?.color || "var(--primary)";
+    const average = values.reduce((sum, value) => sum + value, 0) / values.length;
+    const gridLines = Array.from({ length: 5 }, (_, index) => {
+      const ratio = index / 4;
+      const value = max - ratio * span;
+      const y = margin.top + ratio * plotH;
+      return `<line class="grid-line" x1="${margin.left}" y1="${y}" x2="${width - margin.right}" y2="${y}"></line>
+        <text x="${margin.left - 10}" y="${y + 4}" text-anchor="end">${esc(trimTick(value))}</text>`;
+    }).join("");
+    const tickIndexes = [...new Set(Array.from({ length: Math.min(points.length, 6) }, (_, index) => {
+      if (points.length <= 1) return 0;
+      return Math.round((index / (Math.min(points.length, 6) - 1)) * (points.length - 1));
+    }))];
+    const xLabels = tickIndexes.map((index) => {
+      const point = coords[index];
+      return `<line class="axis-line" x1="${point.x}" y1="${margin.top + plotH}" x2="${point.x}" y2="${margin.top + plotH + 4}"></line>
+        <text x="${point.x}" y="${height - 13}" text-anchor="middle">${esc(formatShortDate(point.date))}</text>`;
+    }).join("");
+    const refBand = metric?.refMin !== null && metric?.refMax !== null && metric?.refMin !== undefined && metric?.refMax !== undefined
+      ? `<rect class="ref-band" x="${margin.left}" y="${Math.max(margin.top, yScale(metric.refMax))}" width="${plotW}" height="${Math.max(0, Math.min(margin.top + plotH, yScale(metric.refMin)) - Math.max(margin.top, yScale(metric.refMax)))}"></rect>`
+      : "";
+    const dots = coords.map((point) => {
+      const abnormal = ["high", "low", "abnormal"].includes(point.status?.code);
+      return `<g class="data-hover" data-tip-title="${esc(point.date)} · ${esc(point.title || "体检记录")}" data-tip-text="${esc(`${metric.name} ${formatValue(metric, point.value)} ${metric.unit || ""} · ${point.status?.label || ""}`)}">
+        <circle class="data-hit" cx="${point.x}" cy="${point.y}" r="18"></circle>
+        ${abnormal ? `<circle class="abnormal-halo" cx="${point.x}" cy="${point.y}" r="9"></circle>` : ""}
+        <circle class="data-dot ${abnormal ? "abnormal" : ""}" cx="${point.x}" cy="${point.y}" r="${abnormal ? 5.4 : 4.5}" style="--chart-color:${esc(chartColor)}"></circle>
+      </g>`;
+    }).join("");
+    return `<svg class="chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(metric.name)}趋势图" style="--chart-color:${esc(chartColor)}">
+      <defs><linearGradient id="${gradientId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${esc(chartColor)}" stop-opacity=".65"></stop><stop offset="100%" stop-color="${esc(chartColor)}" stop-opacity="0"></stop></linearGradient></defs>
+      ${refBand}${gridLines}${xLabels}
+      <path class="series-area" d="${area}" style="fill:url(#${gradientId})"></path>
+      <g class="average-reference"><line class="average-line" x1="${margin.left}" y1="${yScale(average).toFixed(1)}" x2="${width - margin.right}" y2="${yScale(average).toFixed(1)}"></line><text class="average-label" x="${width - margin.right - 3}" y="${Math.max(margin.top + 12, yScale(average) - 7).toFixed(1)}" text-anchor="end">平均 ${esc(formatNumber(average, 2))} ${esc(metric.unit || "")}</text></g>
+      <path class="series-line" d="${path}" style="--chart-color:${esc(chartColor)}"></path>
+      ${dots}
+    </svg>`;
+  }
+
+  function uniqueIndexes(values) {
+    return [...new Set(values)];
+  }
+
+  function trimTick(value) {
+    const abs = Math.abs(value);
+    if (abs >= 100) return value.toFixed(0);
+    if (abs >= 10) return value.toFixed(1).replace(/\.0$/, "");
+    return value.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
+  }
+
   function applyTheme(themeId, persist = false) {
     const theme = THEMES.find((item) => item.id === themeId) || THEMES[0];
     ui.theme = theme.id;
@@ -245,13 +328,36 @@
     }).join("");
   }
 
+  function availableExamDates() {
+    return [...new Set((activeProfile?.exams || []).map((exam) => exam.date).filter(Boolean))].sort();
+  }
+
+  function filteredExamDates() {
+    const available = availableExamDates();
+    if (ui.dateMode === "range") {
+      return available.filter((date) => (!ui.rangeStart || date >= ui.rangeStart) && (!ui.rangeEnd || date <= ui.rangeEnd));
+    }
+    if (ui.dateMode === "dates") {
+      const selected = new Set(ui.selectedDates);
+      return available.filter((date) => selected.has(date));
+    }
+    return available;
+  }
+
+  function formatShortDate(dateString) {
+    const [, month, day] = String(dateString).split("-").map(Number);
+    return month && day ? `${month}/${day}` : dateString;
+  }
+
   function categoryDates(categoryId) {
     if (!activeProfile) return [];
     const category = activeProfile.categories.find((item) => item.id === categoryId);
     if (!category || category.hidden) return [];
     const metricIds = activeProfile.metrics.filter((metric) => metric.categoryId === categoryId && !metric.hidden).map((metric) => metric.id);
+    const allowedDates = new Set(filteredExamDates());
     const dates = new Set();
     activeProfile.exams.forEach((exam) => {
+      if (!allowedDates.has(exam.date)) return;
       const hasValue = metricIds.some((metricId) => {
         const value = valueOf(exam, metricId);
         return value !== undefined && value !== null && String(value).trim() !== "";
@@ -400,6 +506,167 @@
       </div>`;
   }
 
+  function resetDateFilter() {
+    ui.dateMode = "all";
+    ui.rangeStart = "";
+    ui.rangeEnd = "";
+    ui.selectedDates = [];
+  }
+
+  function renderDateFilter() {
+    const container = document.getElementById("dateFilterPanel");
+    if (!container) return;
+    const allDates = availableExamDates();
+    const selected = new Set(ui.selectedDates);
+    const filtered = filteredExamDates();
+    const firstDate = allDates[0] || "";
+    const lastDate = allDates.at(-1) || "";
+    container.innerHTML = `
+      <div class="date-filter-head">
+        <div class="date-filter-copy">
+          <span class="date-filter-eyebrow">日期筛选</span>
+          <strong>当前显示 ${filtered.length} / ${allDates.length} 次体检日期</strong>
+        </div>
+        <div class="segmented-control date-filter-modes" role="group" aria-label="日期筛选方式">
+          <button type="button" data-category-date-mode="all" class="${ui.dateMode === "all" ? "active" : ""}">全部日期</button>
+          <button type="button" data-category-date-mode="range" class="${ui.dateMode === "range" ? "active" : ""}">日期区间</button>
+          <button type="button" data-category-date-mode="dates" class="${ui.dateMode === "dates" ? "active" : ""}">指定日期</button>
+        </div>
+      </div>
+      ${ui.dateMode === "range"
+        ? `<div class="date-range-fields">
+            <label><span>开始日期</span><input type="date" id="categoryRangeStart" min="${esc(firstDate)}" max="${esc(lastDate)}" value="${esc(ui.rangeStart || firstDate)}" /></label>
+            <span class="date-range-sep">至</span>
+            <label><span>结束日期</span><input type="date" id="categoryRangeEnd" min="${esc(firstDate)}" max="${esc(lastDate)}" value="${esc(ui.rangeEnd || lastDate)}" /></label>
+            <span class="date-filter-count">命中 <strong>${filtered.length}</strong> 次体检</span>
+            <button class="ghost-button date-filter-reset" type="button" id="categoryDateReset">重置</button>
+          </div>`
+        : ""}
+      ${ui.dateMode === "dates"
+        ? `<div class="date-chips-wrap">
+            <div class="date-chips-head">
+              <span>点击日期可选择或取消，已选 <strong>${filtered.length}</strong> 个</span>
+              <div class="inline-actions">
+                <button class="ghost-button" type="button" id="categoryDateSelectAll">全选</button>
+                <button class="ghost-button" type="button" id="categoryDateClear">清空</button>
+                <button class="ghost-button" type="button" id="categoryDateReset">重置</button>
+              </div>
+            </div>
+            <div class="date-chip-list">
+              ${allDates.map((date) => `
+                <button class="date-chip ${selected.has(date) ? "active" : ""}" type="button" data-category-date-chip="${esc(date)}" aria-pressed="${selected.has(date)}">
+                  <i></i><span><strong>${esc(formatShortDate(date))}</strong><small>${esc(date)}</small></span>
+                </button>`).join("")}
+            </div>
+          </div>`
+        : ""}
+      ${ui.dateMode === "all"
+        ? `<div class="date-filter-note">${allDates.length ? `已显示全部 ${allDates.length} 次体检日期，可切换为日期区间或指定日期。` : "当前人员还没有可筛选的体检日期。"}</div>`
+        : ""}`;
+
+    container.querySelectorAll("[data-category-date-mode]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const mode = button.dataset.categoryDateMode;
+        ui.dateMode = ["all", "range", "dates"].includes(mode) ? mode : "all";
+        if (ui.dateMode === "range") {
+          if (!ui.rangeStart) ui.rangeStart = firstDate;
+          if (!ui.rangeEnd) ui.rangeEnd = lastDate;
+        }
+        if (ui.dateMode === "dates" && ui.selectedDates.length === 0) ui.selectedDates = [...allDates];
+        renderAll();
+      });
+    });
+    const syncRange = () => {
+      let start = document.getElementById("categoryRangeStart")?.value || "";
+      let end = document.getElementById("categoryRangeEnd")?.value || "";
+      if (start && end && start > end) [start, end] = [end, start];
+      ui.rangeStart = start || firstDate;
+      ui.rangeEnd = end || lastDate;
+      renderAll();
+    };
+    container.querySelector("#categoryRangeStart")?.addEventListener("change", syncRange);
+    container.querySelector("#categoryRangeEnd")?.addEventListener("change", syncRange);
+    container.querySelector("#categoryDateReset")?.addEventListener("click", () => {
+      resetDateFilter();
+      renderAll();
+    });
+    container.querySelectorAll("[data-category-date-chip]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const next = new Set(ui.selectedDates);
+        const date = button.dataset.categoryDateChip;
+        if (next.has(date)) next.delete(date);
+        else next.add(date);
+        ui.selectedDates = allDates.filter((item) => next.has(item));
+        renderAll();
+      });
+    });
+    container.querySelector("#categoryDateSelectAll")?.addEventListener("click", () => {
+      ui.selectedDates = [...allDates];
+      renderAll();
+    });
+    container.querySelector("#categoryDateClear")?.addEventListener("click", () => {
+      ui.selectedDates = [];
+      renderAll();
+    });
+  }
+
+  function renderTrendSection() {
+    const container = document.getElementById("categoryTrendSection");
+    if (!container) return;
+    const visibleCategoryIds = new Set((activeProfile?.categories || []).filter((category) => !category.hidden).map((category) => category.id));
+    const metrics = (activeProfile?.metrics || []).filter((metric) => metric.type === "number" && !metric.hidden && visibleCategoryIds.has(metric.categoryId));
+    if (!metrics.length) {
+      container.innerHTML = `<div class="content-card category-trend-empty"><div class="empty-state"><h3>还没有可绘制的数值指标</h3><p>添加数值型指标并记录体检结果后，这里会显示趋势图。</p></div></div>`;
+      return;
+    }
+    const selectedMetric = metrics.find((metric) => metric.id === ui.trendMetricId)
+      || metrics.find((metric) => metric.name === "体重")
+      || metrics[0];
+    ui.trendMetricId = selectedMetric.id;
+    const selectedCategory = activeProfile.categories.find((category) => category.id === selectedMetric.categoryId);
+    const allowedDates = new Set(filteredExamDates());
+    const points = [...(activeProfile?.exams || [])]
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .filter((exam) => allowedDates.has(exam.date))
+      .map((exam) => {
+        const raw = valueOf(exam, selectedMetric.id);
+        const value = Number(raw);
+        if (raw === null || raw === undefined || String(raw).trim() === "" || !Number.isFinite(value)) return null;
+        return { date: exam.date, title: exam.title, value, status: getStatus(selectedMetric, value) };
+      })
+      .filter(Boolean);
+    const latest = points.at(-1) || null;
+    const latestStatus = latest ? latest.status : { code: "missing", label: "未记录" };
+    const options = (activeProfile.categories || [])
+      .filter((category) => !category.hidden)
+      .map((category) => {
+        const optionsHtml = metrics.filter((metric) => metric.categoryId === category.id).map((metric) => `<option value="${esc(metric.id)}" ${metric.id === selectedMetric.id ? "selected" : ""}>${esc(metric.name)}${metric.unit ? ` · ${esc(metric.unit)}` : ""}</option>`).join("");
+        return optionsHtml ? `<optgroup label="${esc(category.name)}">${optionsHtml}</optgroup>` : "";
+      }).join("");
+
+    container.innerHTML = `
+      <div class="category-trend-head">
+        <div><h3>指标趋势</h3><p>趋势图会跟随上方日期筛选同步变化；红点表示异常结果。</p></div>
+        <select class="filter-select" id="categoryTrendMetric" aria-label="选择趋势指标">${options}</select>
+      </div>
+      <article class="content-card category-trend-card" style="--metric-color:${esc(selectedMetric.color || selectedCategory?.color || "var(--primary)")}">
+        <div class="category-trend-card-head">
+          <div><span class="eyebrow">${esc(selectedCategory?.name || "未分类")}</span><h3>${esc(selectedMetric.name)}趋势</h3><p>${points.length} 次有效记录 · 参考区间 ${esc(referenceText(selectedMetric))} ${esc(selectedMetric.unit || "")}</p></div>
+          <div class="category-trend-latest"><strong>${latest ? `${esc(formatValue(selectedMetric, latest.value))} <small>${esc(selectedMetric.unit || "")}</small>` : "—"}</strong><span class="status-badge status-${latestStatus.code}">${esc(latestStatus.label)}</span></div>
+        </div>
+        <div class="category-trend-chart">${lineChartSvg(points, selectedMetric, { height: 290, unique: "category-trend" })}</div>
+        ${points.length ? `<div class="chart-legend category-chart-legend">
+            <span><i class="avg"></i>平均值</span>
+            <span><i class="ref"></i>参考区间</span>
+            <span><i class="danger"></i>红色圆点表示异常结果</span>
+          </div>` : ""}
+      </article>`;
+    container.querySelector("#categoryTrendMetric")?.addEventListener("change", (event) => {
+      ui.trendMetricId = event.target.value;
+      renderTrendSection();
+    });
+  }
+
   function renderAll() {
     activeProfile = getActiveProfile();
     dataset.categories = activeProfile?.categories || [];
@@ -407,9 +674,11 @@
     dataset.exams = activeProfile?.exams || [];
     dataset.profile = activeProfile?.profile || { name: "我的健康档案", personName: "本人" };
     renderProfileTabs();
+    renderDateFilter();
     const visibleData = visibleCategoryData();
     renderCategoryNav(visibleData);
     renderMatrices(visibleData);
+    renderTrendSection();
     document.getElementById("searchInput").value = ui.search;
     document.getElementById("onlyRecordedToggle").checked = ui.onlyRecorded;
     document.querySelectorAll("[data-order]").forEach((button) => button.classList.toggle("active", button.dataset.order === ui.order));
@@ -423,6 +692,8 @@
     dataset.categories = target.categories;
     dataset.metrics = target.metrics;
     dataset.exams = target.exams;
+    resetDateFilter();
+    ui.trendMetricId = "";
     saveDataset();
     updateUrl();
     renderAll();
