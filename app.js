@@ -3102,16 +3102,6 @@
     const dateIndex = new Map(allAvailableDates.map((date, index) => [date, index + 1]));
     const filteredDateSet = new Set(filteredAvailableDates);
     const examByDate = new Map(examRows.map((exam) => [exam.date, exam]));
-    let recordedValues = 0;
-    let abnormalValues = 0;
-    details.forEach(({ metric }) => {
-      dates.forEach((date) => {
-        const raw = examByDate.get(date)?.values?.[metric.id]?.value;
-        if (raw === undefined || raw === null || String(raw).trim() === "") return;
-        recordedValues += 1;
-        if (["high", "low", "abnormal"].includes(getStatus(metric, raw).code)) abnormalValues += 1;
-      });
-    });
 
     const matrixRows = details.map(({ metric, category }) => {
       const hasChart = metric.type === "number";
@@ -3219,13 +3209,6 @@
         ${ui.keyDateMode === "all"
           ? `<div class="date-filter-note">${allAvailableDates.length ? `已显示该人员全部 ${allAvailableDates.length} 次体检日期，可切换为日期区间或指定日期。` : "当前人员还没有可筛选的体检日期。"}</div>`
           : ""}
-      </section>
-
-      <section class="key-summary-strip" aria-label="关键指标概览">
-        <article class="key-summary-item"><span>关键指标</span><strong>${keyMetrics.length}<small> 项</small></strong><i>重点跟踪</i></article>
-        <article class="key-summary-item"><span>历史日期</span><strong>${dates.length}<small> 次</small></strong><i>${dates.length ? `${chronologicalDates.at(-1)} 为最近日期` : "暂无记录"}</i></article>
-        <article class="key-summary-item"><span>已记录数值</span><strong>${recordedValues}<small> 条</small></strong><i>覆盖全部关键指标</i></article>
-        <article class="key-summary-item ${abnormalValues ? "has-alert" : ""}"><span>异常结果</span><strong>${abnormalValues}<small> 条</small></strong><i>${abnormalValues ? "建议重点查看" : "当前无异常记录"}</i></article>
       </section>
 
       <section class="content-card key-metrics-table-card">
