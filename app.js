@@ -177,6 +177,7 @@
     trendCategoryId: "",
     trendMetricId: "m-weight",
     trendRange: "all",
+    keyDateOrder: "desc",
     recordsSearch: "",
     recordsStatus: "all",
     expandedRecordId: null,
@@ -3068,38 +3069,69 @@
       const category = getCategory(metric.categoryId);
       const points = metric.type === "number" ? metricValues(metric.id) : [];
       const latest = metric.type === "number" ? points.at(-1) || null : latestTextMetricResult(metric.id);
-      const previous = metric.type === "number" ? points.at(-2) || null : null;
-      const latestNumber = metric.type === "number" ? toNumber(latest?.value) : null;
-      const previousNumber = metric.type === "number" ? toNumber(previous?.value) : null;
-      const delta = latestNumber !== null && previousNumber !== null ? latestNumber - previousNumber : null;
       const status = latest ? getStatus(metric, latest.value) : { code: "missing", label: "未记录" };
-      return { metric, category, points, latest, previous, delta, status };
+      return { metric, category, points, latest, status };
     });
 
-    const rows = details.map(({ metric, category, latest, delta, status }) => {
+    const examRows = sortedExamsDescending();
+    const dateSet = new Set();
+    examRows.forEach((exam) => {
+      if (keyMetrics.some((metric) => {
+        const value = exam.values?.[metric.id]?.value;
+        return value !== undefined && value !== null && String(value).trim() !== "";
+      })) dateSet.add(exam.date);
+    });
+    const chronologicalDates = [...dateSet].sort();
+    const dates = ui.keyDateOrder === "asc" ? chronologicalDates : [...chronologicalDates].reverse();
+    const dateIndex = new Map(chronologicalDates.map((date, index) => [date, index + 1]));
+    const examByDate = new Map(examRows.map((exam) => [exam.date, exam]));
+    let recordedValues = 0;
+    let abnormalValues = 0;
+    details.forEach(({ metric }) => {
+      dates.forEach((date) => {
+        const raw = examByDate.get(date)?.values?.[metric.id]?.value;
+        if (raw === undefined || raw === null || String(raw).trim() === "") return;
+        recordedValues += 1;
+        if (["high", "low", "abnormal"].includes(getStatus(metric, raw).code)) abnormalValues += 1;
+      });
+    });
+
+    const matrixRows = details.map(({ metric, category }) => {
       const hasChart = metric.type === "number";
-      const deltaText = delta === null ? "—" : `${delta > 0 ? "+" : ""}${formatNumber(delta, 2)}`;
-      return `<tr class="${hasChart ? "key-row-clickable" : ""}" ${hasChart ? `data-key-jump="${esc(metric.id)}" tabindex="0"` : ""}>
-        <td>
-          <div class="key-metric-name">
-            <i style="--metric-color:${esc(metric.color || category?.color || "var(--primary)")}"></i>
-            <div><strong>${esc(metric.name)}</strong><span>${esc(category?.name || "未分类")}</span></div>
+      const color = metric.color || category?.color || "var(--primary)";
+      return `<tr>
+        <th class="key-matrix-metric-cell" scope="row">
+          <div class="key-matrix-metric">
+            <i style="--metric-color:${esc(color)}"></i>
+            <div>
+              ${hasChart
+                ? `<button class="key-matrix-name-button" type="button" data-key-jump="${esc(metric.id)}" title="查看 ${esc(metric.name)} 趋势图">${esc(metric.name)}</button>`
+                : `<strong>${esc(metric.name)}</strong>`}
+              <span>${esc(category?.name || "未分类")}${metric.unit ? ` · ${esc(metric.unit)}` : ""}</span>
+            </div>
           </div>
-        </td>
-        <td><span class="key-latest-value"><strong>${latest ? formatValue(metric, latest.value) : "—"}</strong>${latest && metric.unit ? `<small>${esc(metric.unit)}</small>` : ""}</span></td>
-        <td><span class="status-badge status-${status.code}">${esc(status.label)}</span></td>
-        <td><span class="key-delta ${delta > 0 ? "is-up" : delta < 0 ? "is-down" : ""}">${deltaText}</span></td>
-        <td><span class="key-reference">${getReferenceText(metric)}${metric.type === "number" && metric.unit ? ` ${esc(metric.unit)}` : ""}</span></td>
-        <td><span class="key-date">${latest ? formatShortDate(latest.date) : "—"}</span></td>
+        </th>
+        ${dates.map((date) => {
+          const raw = examByDate.get(date)?.values?.[metric.id]?.value;
+          const status = getStatus(metric, raw);
+          const hasValue = status.code !== "missing";
+          const title = `${formatDisplayDate(date)} · ${metric.name}：${hasValue ? `${formatValue(metric, raw)} ${metric.unit || ""}` : "未记录"} · ${status.label}`;
+          return `<td class="key-matrix-cell">
+            <span class="key-cell-value status-${status.code}" title="${esc(title)}">
+              <strong>${hasValue ? esc(formatValue(metric, raw)) : "—"}</strong>
+              <small>${hasValue ? esc(status.label) : "未记录"}</small>
+            </span>
+          </td>`;
+        }).join("")}
       </tr>`;
     }).join("");
 
     const numericDetails = details.filter(({ metric }) => metric.type === "number");
-    const charts = numericDetails.map(({ metric, category, points, latest, status }) => `
+    const charts = numericDetails.map(({ metric, category, points, latest, status }, index) => `
       <article class="content-card key-trend-card" id="key-chart-${esc(metric.id)}" style="--metric-color:${esc(metric.color || category?.color || "var(--primary)")}">
         <header class="key-trend-card-head">
           <div>
-            <span class="eyebrow">${esc(category?.name || "未分类")}</span>
+            <span class="eyebrow">${String(index + 1).padStart(2, "0")} · ${esc(category?.name || "未分类")}</span>
             <h3>${esc(metric.name)}趋势</h3>
           </div>
           <div class="key-trend-latest">
@@ -3114,28 +3146,49 @@
     root.innerHTML = `
       <div class="section-heading key-metrics-heading">
         <h2>关键指标</h2>
-        <p>集中查看重点指标的最新结果与长期趋势。</p>
+        <p>集中查看重点指标在所有体检日期中的数据与长期趋势。</p>
         <div class="key-heading-actions">
           <span class="count-badge">${keyMetrics.length} 项关键指标</span>
           <button class="secondary-button compact" type="button" id="manageKeyMetricsButton">${icon("edit")}管理关键指标</button>
         </div>
       </div>
 
+      <section class="key-summary-strip" aria-label="关键指标概览">
+        <article class="key-summary-item"><span>关键指标</span><strong>${keyMetrics.length}<small> 项</small></strong><i>重点跟踪</i></article>
+        <article class="key-summary-item"><span>历史日期</span><strong>${dates.length}<small> 次</small></strong><i>${dates.length ? `${formatShortDate(chronologicalDates.at(-1))} 为最近记录` : "暂无记录"}</i></article>
+        <article class="key-summary-item"><span>已记录数值</span><strong>${recordedValues}<small> 条</small></strong><i>覆盖全部关键指标</i></article>
+        <article class="key-summary-item ${abnormalValues ? "has-alert" : ""}"><span>异常结果</span><strong>${abnormalValues}<small> 条</small></strong><i>${abnormalValues ? "建议重点查看" : "当前无异常记录"}</i></article>
+      </section>
+
       <section class="content-card key-metrics-table-card">
-        <div class="card-header">
-          <div><h3>关键指标总览</h3><p>点击数值型指标可快速定位到下方趋势图。</p></div>
+        <div class="key-matrix-toolbar">
+          <div>
+            <h3>全日期关键指标</h3>
+            <p>行是关键指标，列是全部体检日期；点击数值型指标名称可定位趋势图。</p>
+          </div>
+          <div class="segmented-control" aria-label="关键指标日期排序">
+            <button type="button" data-key-date-order="desc" class="${ui.keyDateOrder === "desc" ? "active" : ""}">从新到旧</button>
+            <button type="button" data-key-date-order="asc" class="${ui.keyDateOrder === "asc" ? "active" : ""}">从旧到新</button>
+          </div>
         </div>
-        <div class="table-scroll">
-          <table class="key-metrics-table">
-            <thead><tr><th>指标</th><th>最新值</th><th>状态</th><th>较上次</th><th>参考范围</th><th>最近日期</th></tr></thead>
-            <tbody>${rows}</tbody>
-          </table>
-        </div>
+        ${dates.length
+          ? `<div class="key-matrix-scroll">
+              <table class="key-metrics-table key-date-matrix" style="min-width:${Math.max(760, 260 + dates.length * 118)}px">
+                <thead>
+                  <tr>
+                    <th class="key-matrix-corner" scope="col">关键指标</th>
+                    ${dates.map((date) => `<th class="key-matrix-date" scope="col"><strong>${esc(formatShortDate(date))}</strong><span>第 ${dateIndex.get(date)} 次</span></th>`).join("")}
+                  </tr>
+                </thead>
+                <tbody>${matrixRows}</tbody>
+              </table>
+            </div>`
+          : `<div class="key-matrix-empty"><div class="empty-illustration">${icon("calendar")}</div><h3>还没有关键指标记录</h3><p>在“数据维护”中新增体检或导入资料后，这里会按全部日期显示关键指标。</p></div>`}
       </section>
 
       <section class="key-trends-section">
         <div class="key-trends-heading">
-          <div><h3>关键指标趋势</h3><p>虚线为平均值，红色圆点表示异常结果；文字型关键指标仅在上方表格中展示。</p></div>
+          <div><h3>关键指标趋势</h3><p>每张卡片展示该指标的全部历史记录；虚线为平均值，红色圆点表示异常结果。</p></div>
         </div>
         ${numericDetails.length
           ? `<div class="key-trend-grid">${charts}</div>`
@@ -3143,22 +3196,22 @@
       </section>`;
 
     root.querySelector("#manageKeyMetricsButton")?.addEventListener("click", openSettings);
-    root.querySelectorAll("[data-key-jump]").forEach((row) => {
+    root.querySelectorAll("[data-key-date-order]").forEach((button) => {
+      button.addEventListener("click", () => {
+        ui.keyDateOrder = button.dataset.keyDateOrder === "asc" ? "asc" : "desc";
+        render();
+      });
+    });
+    root.querySelectorAll("[data-key-jump]").forEach((button) => {
       const jump = () => {
-        const card = document.getElementById(`key-chart-${row.dataset.keyJump}`);
+        const card = document.getElementById(`key-chart-${button.dataset.keyJump}`);
         if (!card) return;
         card.scrollIntoView({ behavior: "smooth", block: "center" });
         card.classList.remove("key-chart-flash");
         void card.offsetWidth;
         card.classList.add("key-chart-flash");
       };
-      row.addEventListener("click", jump);
-      row.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          jump();
-        }
-      });
+      button.addEventListener("click", jump);
     });
     bindChartTooltips(root);
   }
