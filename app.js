@@ -362,10 +362,24 @@
       date: parseDateValue(exam.date) || localDateISO(new Date()),
       title: exam.title || "体检记录",
       note: exam.note || "",
-      source: ["manual", "table", "image"].includes(exam.source) ? exam.source : "manual",
+      source: ["manual", "table", "image", "report"].includes(exam.source) ? exam.source : "manual",
       createdAt: exam.createdAt || new Date().toISOString(),
       values: exam.values && typeof exam.values === "object" ? exam.values : {},
     }));
+    const cleanReports = (list) => (Array.isArray(list) ? list : []).map((report, index) => ({
+      id: report.id || `report-restored-${index}`,
+      date: parseDateValue(report.date) || "",
+      title: report.title || "体检报告",
+      institution: report.institution || "",
+      pages: Number.isFinite(Number(report.pages)) ? Number(report.pages) : 0,
+      abnormalCount: Number.isFinite(Number(report.abnormalCount)) ? Number(report.abnormalCount) : 0,
+      attachmentId: report.attachmentId || report.id || "",
+      attachmentFilename: report.attachmentFilename || "",
+      attachmentHref: report.attachmentHref || "",
+      summary: report.summary || "",
+      highlights: Array.isArray(report.highlights) ? report.highlights : [],
+      findings: report.findings && typeof report.findings === "object" ? report.findings : {},
+    })).filter((report) => report.date);
     const rawProfiles = Array.isArray(next.profiles) && next.profiles.length ? next.profiles : null;
     let profiles = rawProfiles
       ? rawProfiles.map((profile, index) => {
@@ -381,6 +395,10 @@
             categories: profileCategories,
             metrics: cleanMetrics(profile.metrics, profileCategories),
             exams: cleanExams(profile.exams),
+            reports: cleanReports(profile.reports),
+            reportComparisonMetricIds: Array.isArray(profile.reportComparisonMetricIds)
+              ? profile.reportComparisonMetricIds.filter(Boolean)
+              : [],
           };
         })
       : null;
@@ -398,6 +416,10 @@
         categories: topCategories,
         metrics: cleanMetrics(next.metrics, topCategories),
         exams: cleanExams(next.exams),
+        reports: cleanReports(next.reports),
+        reportComparisonMetricIds: Array.isArray(next.reportComparisonMetricIds)
+          ? next.reportComparisonMetricIds.filter(Boolean)
+          : [],
       }];
     }
     const activeProfileId = profiles.some((profile) => profile.id === next.activeProfileId)
@@ -414,9 +436,97 @@
       categories: activeProfile.categories,
       metrics: activeProfile.metrics,
       exams: activeProfile.exams,
+      reports: activeProfile.reports || [],
+      reportComparisonMetricIds: activeProfile.reportComparisonMetricIds || [],
+      reportImportVersion: Number(next.reportImportVersion) || 0,
       isDemo: Boolean(next.isDemo),
       createdAt: next.createdAt || new Date().toISOString(),
     };
+  }
+
+  function mergeReportRevision(savedRaw, migratedRaw) {
+    const saved = normalizeState(savedRaw);
+    const migrated = normalizeState(migratedRaw);
+    const savedVersion = Number(saved.reportImportVersion) || 0;
+    const migratedVersion = Number(migrated.reportImportVersion) || 0;
+    if (!migratedVersion || savedVersion >= migratedVersion) return saved;
+
+    migrated.profiles.forEach((migratedProfile) => {
+      let targetProfile = saved.profiles.find((item) => item.id === migratedProfile.id);
+      if (!targetProfile) {
+        targetProfile = migratedProfile;
+        saved.profiles.push(targetProfile);
+      }
+
+      const categoryIdByName = new Map(
+        targetProfile.categories.map((category) => [normalizeName(category.name), category.id])
+      );
+      migratedProfile.categories.forEach((category) => {
+        const key = normalizeName(category.name);
+        if (categoryIdByName.has(key)) return;
+        targetProfile.categories.push({ ...category });
+        categoryIdByName.set(key, category.id);
+      });
+      const categoryIdMap = new Map(
+        migratedProfile.categories.map((category) => [
+          category.id,
+          categoryIdByName.get(normalizeName(category.name)) || category.id,
+        ])
+      );
+
+      const metricIdMap = new Map();
+      migratedProfile.metrics.forEach((metric) => {
+        let targetMetric = targetProfile.metrics.find(
+          (item) => item.id === metric.id || normalizeName(item.name) === normalizeName(metric.name)
+        );
+        if (!targetMetric) {
+          targetMetric = { ...metric };
+          targetProfile.metrics.push(targetMetric);
+        } else {
+          if (!targetMetric.unit && metric.unit) targetMetric.unit = metric.unit;
+          if (!targetMetric.description && metric.description) targetMetric.description = metric.description;
+          if (metric.isKey) targetMetric.isKey = true;
+          const mappedCategoryId = categoryIdMap.get(metric.categoryId);
+          if (mappedCategoryId) targetMetric.categoryId = mappedCategoryId;
+        }
+        metricIdMap.set(metric.id, targetMetric.id);
+      });
+
+      migratedProfile.exams.filter((exam) => exam.source === "report").forEach((migratedExam) => {
+        let targetExam = targetProfile.exams.find((exam) => exam.date === migratedExam.date);
+        if (!targetExam && migratedExam.date === "2025-09-05") {
+          targetExam = targetProfile.exams.find((exam) => exam.date === "2025-09-01");
+          if (targetExam) targetExam.date = migratedExam.date;
+        }
+        if (!targetExam) {
+          targetExam = { ...migratedExam, values: {} };
+          targetProfile.exams.push(targetExam);
+        }
+        targetExam.title = migratedExam.title;
+        targetExam.note = migratedExam.note;
+        targetExam.source = "report";
+        Object.entries(migratedExam.values || {}).forEach(([metricId, entry]) => {
+          const targetMetricId = metricIdMap.get(metricId) || metricId;
+          targetExam.values[targetMetricId] = entry;
+        });
+      });
+
+      targetProfile.reports = migratedProfile.reports || [];
+      targetProfile.reportComparisonMetricIds = (migratedProfile.reportComparisonMetricIds || [])
+        .map((id) => metricIdMap.get(id) || id)
+        .filter(Boolean);
+    });
+
+    const active = saved.profiles.find((profile) => profile.id === saved.activeProfileId) || saved.profiles[0];
+    saved.profile = active.profile;
+    saved.categories = active.categories;
+    saved.metrics = active.metrics;
+    saved.exams = active.exams;
+    saved.reports = active.reports || [];
+    saved.reportComparisonMetricIds = active.reportComparisonMetricIds || [];
+    saved.datasetVersion = migrated.datasetVersion || saved.datasetVersion;
+    saved.reportImportVersion = migratedVersion;
+    return normalizeState(saved);
   }
 
   function loadState() {
@@ -427,6 +537,9 @@
         const migrated = window.MIGRATED_DATA;
         if (migrated && parsed.isDemo && !parsed.datasetVersion && migrated.datasetVersion) {
           return normalizeState(migrated);
+        }
+        if (migrated && migrated.reportImportVersion && (Number(parsed.reportImportVersion) || 0) < Number(migrated.reportImportVersion)) {
+          return mergeReportRevision(parsed, migrated);
         }
         return normalizeState(parsed);
       }
@@ -455,6 +568,8 @@
     active.categories = state.categories;
     active.metrics = state.metrics;
     active.exams = state.exams;
+    active.reports = state.reports || [];
+    active.reportComparisonMetricIds = state.reportComparisonMetricIds || [];
   }
 
   function currentProfileEntry() {
@@ -480,6 +595,8 @@
     state.categories = target.categories;
     state.metrics = target.metrics;
     state.exams = target.exams;
+    state.reports = target.reports || [];
+    state.reportComparisonMetricIds = target.reportComparisonMetricIds || [];
     state.isDemo = false;
     ui.dashboardMetricId = metricIdByName("体重") || state.metrics.find((metric) => metric.type === "number")?.id || "";
     ui.trendCategoryId = "";
@@ -1274,8 +1391,8 @@
 
   function renderRecordRows(exam) {
     const summary = summarizeExam(exam);
-    const sourceLabel = { manual: "手动录入", table: "表格导入", image: "图片导入" }[exam.source] || "手动录入";
-    const sourceIcon = { manual: icon("edit"), table: icon("chart"), image: icon("upload") }[exam.source] || icon("edit");
+    const sourceLabel = { manual: "手动录入", table: "表格导入", image: "图片导入", report: "体检报告" }[exam.source] || "手动录入";
+    const sourceIcon = { manual: icon("edit"), table: icon("chart"), image: icon("upload"), report: icon("folder") }[exam.source] || icon("edit");
     const expanded = ui.expandedRecordId === exam.id;
     return `
       <tr>
@@ -2346,7 +2463,7 @@
           metric.refMax ?? "",
           status.label,
           exam.note,
-          { manual: "手动录入", table: "表格导入", image: "图片导入" }[exam.source] || "",
+          { manual: "手动录入", table: "表格导入", image: "图片导入", report: "体检报告" }[exam.source] || "",
         ]);
       });
     });
@@ -2473,6 +2590,8 @@
           categories: [],
           metrics: [],
           exams: [],
+          reports: [],
+          reportComparisonMetricIds: [],
         };
         state.profiles.push(entry);
         state.activeProfileId = entry.id;
@@ -2480,6 +2599,8 @@
         state.categories = entry.categories;
         state.metrics = entry.metrics;
         state.exams = entry.exams;
+        state.reports = [];
+        state.reportComparisonMetricIds = [];
         state.isDemo = false;
         ui.dashboardMetricId = "";
         ui.trendCategoryId = "";
@@ -2525,6 +2646,8 @@
           state.categories = next.categories;
           state.metrics = next.metrics;
           state.exams = next.exams;
+          state.reports = next.reports || [];
+          state.reportComparisonMetricIds = next.reportComparisonMetricIds || [];
           state.isDemo = false;
           ui.dashboardMetricId = metricIdByName("体重") || state.metrics.find((metric) => metric.type === "number")?.id || "";
           ui.trendCategoryId = "";
@@ -3060,6 +3183,14 @@
   function renderKeyMetrics(root) {
     const keyMetrics = state.metrics.filter((metric) => metric.isKey && isMetricVisible(metric));
     const openSettings = () => navigate("settings");
+    const archivedReports = [...(state.reports || [])].sort((a, b) => b.date.localeCompare(a.date));
+    const reportShortcut = archivedReports.length
+      ? `<a class="report-shortcut-card" href="./category-data.html?profile=${encodeURIComponent(state.activeProfileId)}#reportArchive">
+          <span class="report-shortcut-icon">${icon("folder")}</span>
+          <span><strong>${archivedReports.length} 份年度体检报告</strong><small>${esc(formatDisplayDate(archivedReports[0].date))} 最新 · 查看原报告与历年对比</small></span>
+          <span class="report-shortcut-arrow">前往报告档案 →</span>
+        </a>`
+      : "";
 
     if (!keyMetrics.length) {
       root.innerHTML = `
@@ -3067,6 +3198,7 @@
           <h2>关键指标</h2>
           <p>集中查看重点指标的数据和长期趋势。</p>
         </div>
+        ${reportShortcut}
         <section class="content-card key-metrics-empty">
           <div class="empty-state">
             <div class="empty-illustration">${icon("star")}</div>
@@ -3166,6 +3298,7 @@
           <button class="secondary-button compact" type="button" id="manageKeyMetricsButton">${icon("edit")}管理关键指标</button>
         </div>
       </div>
+      ${reportShortcut}
 
       <section class="date-filter-card" aria-label="关键指标日期筛选">
         <div class="date-filter-head">
@@ -3643,13 +3776,16 @@
       confirmLabel: "清空体检记录",
       onConfirm: () => {
         const removed = state.exams;
+        const removedReports = state.reports || [];
         state.exams = [];
+        state.reports = [];
         state.isDemo = false;
         saveState();
         showToast("体检记录已清空", "success", {
           label: "撤销",
           callback: () => {
             state.exams = removed;
+            state.reports = removedReports;
             saveState();
             render();
           },

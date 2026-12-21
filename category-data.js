@@ -41,6 +41,12 @@
         if (window.MIGRATED_DATA && parsed.isDemo && !parsed.datasetVersion && window.MIGRATED_DATA.datasetVersion) {
           return normalizeDataset(window.MIGRATED_DATA);
         }
+        if (
+          window.MIGRATED_DATA?.reportImportVersion
+          && (Number(parsed.reportImportVersion) || 0) < Number(window.MIGRATED_DATA.reportImportVersion)
+        ) {
+          return mergeReportRevision(parsed, window.MIGRATED_DATA);
+        }
         return normalizeDataset(parsed);
       }
     } catch (error) {
@@ -91,8 +97,23 @@
       date: String(item.date || "").slice(0, 10),
       title: item.title || "体检记录",
       note: item.note || "",
+      source: ["manual", "table", "image", "report"].includes(item.source) ? item.source : "manual",
       values: item.values && typeof item.values === "object" ? item.values : {},
     })).filter((item) => /^\d{4}-\d{2}-\d{2}$/.test(item.date));
+    const cleanReports = (list) => (Array.isArray(list) ? list : []).map((report, index) => ({
+      id: report.id || `report-restored-${index}`,
+      date: String(report.date || "").slice(0, 10),
+      title: report.title || "体检报告",
+      institution: report.institution || "",
+      pages: Number.isFinite(Number(report.pages)) ? Number(report.pages) : 0,
+      abnormalCount: Number.isFinite(Number(report.abnormalCount)) ? Number(report.abnormalCount) : 0,
+      attachmentId: report.attachmentId || report.id || "",
+      attachmentFilename: report.attachmentFilename || "",
+      attachmentHref: report.attachmentHref || "",
+      summary: report.summary || "",
+      highlights: Array.isArray(report.highlights) ? report.highlights : [],
+      findings: report.findings && typeof report.findings === "object" ? report.findings : {},
+    })).filter((report) => /^\d{4}-\d{2}-\d{2}$/.test(report.date));
     let profiles;
     if (Array.isArray(next.profiles) && next.profiles.length) {
       profiles = next.profiles.map((profile, index) => {
@@ -108,6 +129,10 @@
           categories,
           metrics: cleanMetrics(profile.metrics, categories),
           exams: cleanExams(profile.exams),
+          reports: cleanReports(profile.reports),
+          reportComparisonMetricIds: Array.isArray(profile.reportComparisonMetricIds)
+            ? profile.reportComparisonMetricIds.filter(Boolean)
+            : [],
         };
       });
     } else {
@@ -124,6 +149,10 @@
         categories,
         metrics: cleanMetrics(next.metrics, categories),
         exams: cleanExams(next.exams),
+        reports: cleanReports(next.reports),
+        reportComparisonMetricIds: Array.isArray(next.reportComparisonMetricIds)
+          ? next.reportComparisonMetricIds.filter(Boolean)
+          : [],
       }];
     }
     const requestedId = params.get("profile");
@@ -143,10 +172,100 @@
       categories: active?.categories || [],
       metrics: active?.metrics || [],
       exams: active?.exams || [],
+      reports: active?.reports || [],
+      reportComparisonMetricIds: active?.reportComparisonMetricIds || [],
+      reportImportVersion: Number(next.reportImportVersion) || 0,
       isDemo: Boolean(next.isDemo),
       createdAt: next.createdAt || new Date().toISOString(),
       migration: next.migration || null,
     };
+  }
+
+  function normalizeName(value) {
+    return String(value ?? "")
+      .toLowerCase()
+      .replace(/[（(][^）)]*[）)]/g, "")
+      .replace(/[\s_\-—·:：/]/g, "")
+      .replace(/[%％]/g, "");
+  }
+
+  function mergeReportRevision(savedRaw, migratedRaw) {
+    const saved = normalizeDataset(savedRaw);
+    const migrated = normalizeDataset(migratedRaw);
+    const savedVersion = Number(saved.reportImportVersion) || 0;
+    const migratedVersion = Number(migrated.reportImportVersion) || 0;
+    if (!migratedVersion || savedVersion >= migratedVersion) return saved;
+
+    migrated.profiles.forEach((migratedProfile) => {
+      let targetProfile = saved.profiles.find((item) => item.id === migratedProfile.id);
+      if (!targetProfile) {
+        targetProfile = migratedProfile;
+        saved.profiles.push(targetProfile);
+      }
+      const categoryIdByName = new Map(targetProfile.categories.map((category) => [normalizeName(category.name), category.id]));
+      migratedProfile.categories.forEach((category) => {
+        const key = normalizeName(category.name);
+        if (categoryIdByName.has(key)) return;
+        targetProfile.categories.push({ ...category });
+        categoryIdByName.set(key, category.id);
+      });
+      const categoryIdMap = new Map(
+        migratedProfile.categories.map((category) => [
+          category.id,
+          categoryIdByName.get(normalizeName(category.name)) || category.id,
+        ])
+      );
+
+      const metricIdMap = new Map();
+      migratedProfile.metrics.forEach((metric) => {
+        let targetMetric = targetProfile.metrics.find(
+          (item) => item.id === metric.id || normalizeName(item.name) === normalizeName(metric.name)
+        );
+        if (!targetMetric) {
+          targetMetric = { ...metric };
+          targetProfile.metrics.push(targetMetric);
+        } else {
+          if (metric.isKey) targetMetric.isKey = true;
+          const mappedCategoryId = categoryIdMap.get(metric.categoryId);
+          if (mappedCategoryId) targetMetric.categoryId = mappedCategoryId;
+        }
+        metricIdMap.set(metric.id, targetMetric.id);
+      });
+
+      migratedProfile.exams.filter((exam) => exam.source === "report").forEach((migratedExam) => {
+        let targetExam = targetProfile.exams.find((exam) => exam.date === migratedExam.date);
+        if (!targetExam && migratedExam.date === "2025-09-05") {
+          targetExam = targetProfile.exams.find((exam) => exam.date === "2025-09-01");
+          if (targetExam) targetExam.date = migratedExam.date;
+        }
+        if (!targetExam) {
+          targetExam = { ...migratedExam, values: {} };
+          targetProfile.exams.push(targetExam);
+        }
+        targetExam.title = migratedExam.title;
+        targetExam.note = migratedExam.note;
+        targetExam.source = "report";
+        Object.entries(migratedExam.values || {}).forEach(([metricId, entry]) => {
+          const targetMetricId = metricIdMap.get(metricId) || metricId;
+          targetExam.values[targetMetricId] = entry;
+        });
+      });
+      targetProfile.reports = migratedProfile.reports || [];
+      targetProfile.reportComparisonMetricIds = (migratedProfile.reportComparisonMetricIds || [])
+        .map((id) => metricIdMap.get(id) || id)
+        .filter(Boolean);
+    });
+
+    const active = saved.profiles.find((profile) => profile.id === saved.activeProfileId) || saved.profiles[0];
+    saved.profile = active.profile;
+    saved.categories = active.categories;
+    saved.metrics = active.metrics;
+    saved.exams = active.exams;
+    saved.reports = active.reports || [];
+    saved.reportComparisonMetricIds = active.reportComparisonMetricIds || [];
+    saved.datasetVersion = migrated.datasetVersion || saved.datasetVersion;
+    saved.reportImportVersion = migratedVersion;
+    return normalizeDataset(saved);
   }
 
   function numberOrNull(value) {
@@ -667,6 +786,170 @@
     });
   }
 
+  function openReportAttachment(report) {
+    if (window.HealthReportArchive?.open) {
+      window.HealthReportArchive.open(report.attachmentId).catch((error) => {
+        showToast(error?.message || "原报告解密失败，请重新登录后再试。");
+      });
+      return;
+    }
+    if (report.attachmentHref) {
+      window.open(report.attachmentHref, "_blank", "noopener");
+      return;
+    }
+    showToast("这份报告暂时没有可查看的原件。");
+  }
+
+  function renderReportArchive() {
+    const container = document.getElementById("reportArchivePanel");
+    if (!container) return;
+    const reports = [...(activeProfile?.reports || [])].sort((a, b) => a.date.localeCompare(b.date));
+    if (!reports.length) {
+      container.innerHTML = "";
+      container.hidden = true;
+      return;
+    }
+    container.hidden = false;
+    const ascendingReports = reports;
+    const descendingReports = [...reports].reverse();
+    const latestReport = descendingReports[0];
+    const examByDate = new Map((activeProfile?.exams || []).map((exam) => [exam.date, exam]));
+    const comparisonMetrics = (activeProfile?.reportComparisonMetricIds || [])
+      .map((id) => activeProfile.metrics.find((metric) => metric.id === id))
+      .filter(Boolean);
+    const findings = [
+      ["thyroid", "甲状腺"],
+      ["lung", "肺部与胸部"],
+      ["liver", "肝脏"],
+      ["bloodPressure", "血压"],
+      ["heart", "心脏与心电图"],
+      ["kidney", "肾脏"],
+      ["prostate", "前列腺"],
+      ["carotid", "颈动脉"],
+      ["gallbladderPancreas", "胆囊 / 胰腺 / 脾脏"],
+      ["oral", "口腔"],
+    ];
+
+    container.innerHTML = `
+      <section class="report-archive" id="reportArchive">
+        <div class="report-archive-head">
+          <div>
+            <span class="report-archive-kicker">ANNUAL HEALTH REPORTS</span>
+            <h2>${esc(activeProfile?.profile?.personName || activeProfile?.name || "当前人员")}的体检报告档案</h2>
+            <p>${reports.length} 份年度报告已归档，原报告可随时查看；下方可横向比较核心化验值与历年影像发现。</p>
+          </div>
+          <div class="report-archive-latest">
+            <span>最近体检</span>
+            <strong>${esc(latestReport.date)}</strong>
+            <small>${esc(latestReport.institution || "体检机构")}</small>
+          </div>
+        </div>
+
+        <div class="report-card-grid">
+          ${descendingReports.map((report, index) => `
+            <article class="report-card ${index === 0 ? "latest" : ""}">
+              <div class="report-card-top">
+                <span class="report-year">${esc(report.date.slice(0, 4))}</span>
+                <span class="report-status">${index === 0 ? "最新报告" : `${esc(report.abnormalCount || 0)} 项关注`}</span>
+              </div>
+              <h3>${esc(report.title)}</h3>
+              <p class="report-meta">${esc(report.date)} · ${esc(report.institution || "体检机构")}${report.pages ? ` · ${report.pages} 页` : ""}</p>
+              <p class="report-summary">${esc(report.summary)}</p>
+              <div class="report-highlights">
+                ${(report.highlights || []).map((item) => `
+                  <span class="report-highlight ${item.tone === "high" ? "attention" : "normal"}">
+                    <small>${esc(item.label)}</small>
+                    <strong>${esc(item.value)} <i>${esc(item.unit || "")}</i></strong>
+                  </span>`).join("")}
+              </div>
+              <button class="report-open-button" type="button" data-report-open="${esc(report.id)}">
+                <span>查看原报告 PDF</span><b>↗</b>
+              </button>
+            </article>`).join("")}
+        </div>
+
+        ${comparisonMetrics.length ? `
+          <section class="report-compare-card">
+            <header class="report-compare-head">
+              <div>
+                <span class="report-archive-kicker">TREND COMPARISON</span>
+                <h3>${ascendingReports.length} 份报告核心指标对比</h3>
+                <p>按报告日期由早到晚排列；最新一列计算与上一次报告的差值，异常结果自动标色。</p>
+              </div>
+            </header>
+            <div class="report-table-scroll">
+              <table class="report-compare-table">
+                <thead>
+                  <tr>
+                    <th>指标</th>
+                    ${ascendingReports.map((report, index) => `<th class="${index === ascendingReports.length - 1 ? "latest-col" : ""}">${esc(report.date)}</th>`).join("")}
+                    <th>最新变化</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${comparisonMetrics.map((metric) => {
+                    const cells = ascendingReports.map((report, index) => {
+                      const raw = examByDate.get(report.date)?.values?.[metric.id]?.value;
+                      const status = getStatus(metric, raw);
+                      const present = status.code !== "missing";
+                      return `<td class="${index === ascendingReports.length - 1 ? "latest-col" : ""}">
+                        <span class="report-value ${present ? status.code : "missing"}">
+                          <strong>${present ? esc(formatValue(metric, raw)) : "—"}</strong>
+                          <small>${present ? `${esc(metric.unit || "")}${status.code !== "normal" && status.code !== "neutral" ? ` · ${esc(status.label)}` : ""}` : "未记录"}</small>
+                        </span>
+                      </td>`;
+                    }).join("");
+                    const latest = examByDate.get(ascendingReports.at(-1).date)?.values?.[metric.id]?.value;
+                    const previous = ascendingReports.length > 1
+                      ? examByDate.get(ascendingReports.at(-2).date)?.values?.[metric.id]?.value
+                      : null;
+                    const delta = Number.isFinite(Number(latest)) && Number.isFinite(Number(previous)) ? Number(latest) - Number(previous) : null;
+                    return `<tr>
+                      <th scope="row"><i style="--metric-color:${esc(metric.color || "var(--primary)")}"></i><span><strong>${esc(metric.name)}</strong><small>${esc(referenceText(metric))} ${esc(metric.unit || "")}</small></span></th>
+                      ${cells}
+                      <td class="report-delta">${delta === null ? "—" : `<strong class="${delta > 0 ? "up" : delta < 0 ? "down" : ""}">${delta > 0 ? "+" : ""}${esc(formatNumber(delta, 2))}</strong><small>${esc(metric.unit || "")}</small>`}</td>
+                    </tr>`;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          </section>` : ""}
+
+        <section class="report-finding-card">
+          <header class="report-compare-head">
+            <div>
+              <span class="report-archive-kicker">FINDINGS OVER TIME</span>
+              <h3>重点发现演变</h3>
+              <p>把各年度报告中的影像、超声和专科结论放在同一条时间线上，便于复查时快速对照。</p>
+            </div>
+          </header>
+          <div class="report-table-scroll">
+            <table class="report-finding-table">
+              <thead><tr><th>检查部位</th>${ascendingReports.map((report) => `<th>${esc(report.date.slice(0, 4))}</th>`).join("")}</tr></thead>
+              <tbody>
+                ${findings.map(([key, label]) => `
+                  <tr>
+                    <th scope="row">${esc(label)}</th>
+                    ${ascendingReports.map((report) => {
+                      const finding = report.findings?.[key] || "未本次检查";
+                      const silent = /未本次检查|未见明显异常|未发现明显异常/.test(finding);
+                      return `<td><span class="finding-text ${silent ? "calm" : "attention"}">${esc(finding)}</span></td>`;
+                    }).join("")}
+                  </tr>`).join("")}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </section>`;
+
+    container.querySelectorAll("[data-report-open]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const report = reports.find((item) => item.id === button.dataset.reportOpen);
+        if (report) openReportAttachment(report);
+      });
+    });
+  }
+
   function renderAll() {
     activeProfile = getActiveProfile();
     dataset.categories = activeProfile?.categories || [];
@@ -674,6 +957,7 @@
     dataset.exams = activeProfile?.exams || [];
     dataset.profile = activeProfile?.profile || { name: "我的健康档案", personName: "本人" };
     renderProfileTabs();
+    renderReportArchive();
     renderDateFilter();
     const visibleData = visibleCategoryData();
     renderCategoryNav(visibleData);

@@ -5729,3 +5729,78 @@ body.metric-sorting * {
     max-height: 210px;
   }
 }
+
+.report-shortcut-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px;
+  border: 1px solid color-mix(in srgb, var(--primary) 25%, var(--line));
+  border-radius: calc(var(--radius-md) + 4px);
+  background: linear-gradient(105deg, color-mix(in srgb, var(--primary-soft) 80%, var(--surface)), var(--surface));
+  color: var(--ink);
+  padding: 12px 15px;
+  text-decoration: none;
+  box-shadow: var(--shadow-sm);
+}
+
+.report-shortcut-card:hover {
+  border-color: color-mix(in srgb, var(--primary) 48%, var(--line));
+  transform: translateY(-1px);
+}
+
+.report-shortcut-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--primary);
+  color: var(--hero-ink);
+}
+
+.report-shortcut-icon svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+
+.report-shortcut-card > span:nth-child(2) {
+  min-width: 0;
+  flex: 1;
+}
+
+.report-shortcut-card strong,
+.report-shortcut-card small {
+  display: block;
+}
+
+.report-shortcut-card strong {
+  font-size: 13px;
+}
+
+.report-shortcut-card small {
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-size: 10px;
+}
+
+.report-shortcut-arrow {
+  color: var(--primary-deep);
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+@media (max-width: 680px) {
+  .report-shortcut-card {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .report-shortcut-arrow {
+    width: 100%;
+    padding-left: 50px;
+  }
+}

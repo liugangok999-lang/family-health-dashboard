@@ -3,6 +3,7 @@
   const dataScript = document.currentScript;
   const appPath = dataScript?.dataset.app || "./app.js";
   const DATA_KEY = "body-metrics-online-data-v1";
+  const REPORT_KEY = "body-metrics-online-report-key-v1";
   const LOCK_KEY = "body-metrics-online-lock-v1";
   const MAX_ATTEMPTS = 5;
   const LOCK_MS = 60000;
@@ -43,6 +44,12 @@
   function fromBase64(value) {
     const binary = atob(value);
     return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  }
+
+  function toBase64(bytes) {
+    let binary = "";
+    for (const byte of new Uint8Array(bytes)) binary += String.fromCharCode(byte);
+    return btoa(binary);
   }
 
   function renderLock(message = "") {
@@ -133,7 +140,7 @@
       { name: "PBKDF2", salt: fromBase64(payload.salt), iterations: payload.iterations, hash: "SHA-256" },
       material,
       { name: "AES-GCM", length: 256 },
-      false,
+      true,
       ["decrypt"]
     );
     const plain = await crypto.subtle.decrypt(
@@ -141,11 +148,63 @@
       key,
       fromBase64(payload.ciphertext)
     );
-    return JSON.parse(new TextDecoder().decode(plain));
+    return { data: JSON.parse(new TextDecoder().decode(plain)), key };
   }
 
-  function startApplication(data) {
+  async function loadReportKey(cachedKey = "") {
+    if (cachedKey) {
+      return crypto.subtle.importKey("raw", fromBase64(cachedKey), { name: "AES-GCM" }, false, ["decrypt"]);
+    }
+    const stored = sessionStorage.getItem(REPORT_KEY);
+    if (!stored) throw new Error("登录状态已失效，请重新登录后查看原报告。");
+    return crypto.subtle.importKey("raw", fromBase64(stored), { name: "AES-GCM" }, false, ["decrypt"]);
+  }
+
+  function createReportArchive(cachedKey = "") {
+    let indexPromise = null;
+    async function open(reportId) {
+      const popup = window.open("about:blank", "_blank");
+      if (popup) popup.document.body.textContent = "正在安全解密原报告…";
+      try {
+        const key = await loadReportKey(cachedKey);
+        if (!indexPromise) {
+          indexPromise = fetch("./encrypted-reports.json", { cache: "no-store" }).then((response) => {
+            if (!response.ok) throw new Error("无法读取加密报告索引");
+            return response.json();
+          });
+        }
+        const index = await indexPromise;
+        const entry = index.reports?.[reportId];
+        if (!entry) throw new Error("找不到这份报告原件");
+        const plain = await crypto.subtle.decrypt(
+          { name: "AES-GCM", iv: fromBase64(entry.iv), additionalData: new TextEncoder().encode("body-metrics-report-v1") },
+          key,
+          fromBase64(entry.ciphertext)
+        );
+        const blobUrl = URL.createObjectURL(new Blob([plain], { type: "application/pdf" }));
+        if (popup) popup.location.replace(blobUrl);
+        else {
+          const link = document.createElement("a");
+          link.href = blobUrl;
+          link.target = "_blank";
+          link.rel = "noopener";
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+        }
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 10 * 60 * 1000);
+        return blobUrl;
+      } catch (error) {
+        try { popup?.close(); } catch {}
+        throw error;
+      }
+    }
+    return { open };
+  }
+
+  function startApplication(data, cachedKey = "") {
     window.MIGRATED_DATA = data;
+    window.HealthReportArchive = createReportArchive(cachedKey);
     document.documentElement.classList.remove("online-locked");
     document.getElementById("onlineLock")?.remove();
     const appScript = document.createElement("script");
@@ -157,9 +216,11 @@
 
   async function unlock(username, password) {
     if (!username || !password) throw new Error("请输入用户名和密码");
-    const data = await decryptDataset(username, password);
+    const { data, key } = await decryptDataset(username, password);
+    const rawKey = await crypto.subtle.exportKey("raw", key);
     try { sessionStorage.setItem(DATA_KEY, JSON.stringify(data)); } catch {}
-    startApplication(data);
+    try { sessionStorage.setItem(REPORT_KEY, toBase64(rawKey)); } catch {}
+    startApplication(data, toBase64(rawKey));
   }
 
   function addLockButton() {
@@ -170,6 +231,7 @@
     button.textContent = "锁定档案";
     button.onclick = () => {
       try { sessionStorage.removeItem(DATA_KEY); } catch {}
+      try { sessionStorage.removeItem(REPORT_KEY); } catch {}
       location.reload();
     };
     document.body.appendChild(button);
@@ -177,7 +239,7 @@
 
   try {
     const cached = sessionStorage.getItem(DATA_KEY);
-    if (cached) startApplication(JSON.parse(cached));
+    if (cached && sessionStorage.getItem(REPORT_KEY)) startApplication(JSON.parse(cached));
     else renderLock();
   } catch {
     renderLock();
