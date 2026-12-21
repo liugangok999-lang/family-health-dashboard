@@ -3183,11 +3183,15 @@
   function renderKeyMetrics(root) {
     const keyMetrics = state.metrics.filter((metric) => metric.isKey && isMetricVisible(metric));
     const openSettings = () => navigate("settings");
-    const archivedReports = [...(state.reports || [])].sort((a, b) => b.date.localeCompare(a.date));
+    const reportOwner = (state.reports || []).length
+      ? currentProfileEntry()
+      : (state.profiles || []).find((profile) => (profile.reports || []).length);
+    const archivedReports = [...(reportOwner?.reports || [])].sort((a, b) => b.date.localeCompare(a.date));
+    const reportOwnerName = reportOwner?.profile?.personName || reportOwner?.name || "";
     const reportShortcut = archivedReports.length
-      ? `<a class="report-shortcut-card" href="./category-data.html?profile=${encodeURIComponent(state.activeProfileId)}#reportArchive">
+      ? `<a class="report-shortcut-card" href="./category-data.html?profile=${encodeURIComponent(reportOwner.id)}#reportArchive">
           <span class="report-shortcut-icon">${icon("folder")}</span>
-          <span><strong>${archivedReports.length} 份年度体检报告</strong><small>${esc(formatDisplayDate(archivedReports[0].date))} 最新 · 查看原报告与历年对比</small></span>
+          <span><strong>${esc(reportOwnerName)} · ${archivedReports.length} 份年度体检报告</strong><small>${esc(formatDisplayDate(archivedReports[0].date))} 最新 · 查看原报告与历年对比</small></span>
           <span class="report-shortcut-arrow">前往报告档案 →</span>
         </a>`
       : "";

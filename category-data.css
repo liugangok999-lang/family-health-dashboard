@@ -2307,6 +2307,62 @@ body.theme-terracotta .category-title h2 {
   margin-bottom: 18px;
 }
 
+.report-owner-shortcut {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--line));
+  border-radius: var(--radius-lg);
+  background: linear-gradient(105deg, color-mix(in srgb, var(--primary-soft) 82%, var(--surface)), var(--surface));
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+  padding: 13px 15px;
+  text-align: left;
+  box-shadow: var(--shadow-sm);
+}
+
+.report-owner-shortcut > span:nth-child(2) {
+  min-width: 0;
+  flex: 1;
+}
+
+.report-owner-shortcut strong,
+.report-owner-shortcut small {
+  display: block;
+}
+
+.report-owner-shortcut strong {
+  font-size: 13px;
+}
+
+.report-owner-shortcut small {
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.report-owner-shortcut > b {
+  color: var(--primary-deep);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.report-owner-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--primary);
+  color: var(--hero-ink);
+  font-size: 14px;
+  font-weight: 850;
+}
+
 .report-archive {
   overflow: hidden;
   border: 1px solid var(--line);
@@ -2770,6 +2826,16 @@ body.theme-terracotta .category-title h2 {
 }
 
 @media (max-width: 680px) {
+  .report-owner-shortcut {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .report-owner-shortcut > b {
+    width: 100%;
+    padding-left: 50px;
+  }
+
   .report-archive {
     padding: 15px;
     border-radius: var(--radius-lg);

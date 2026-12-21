@@ -805,8 +805,27 @@
     if (!container) return;
     const reports = [...(activeProfile?.reports || [])].sort((a, b) => a.date.localeCompare(b.date));
     if (!reports.length) {
-      container.innerHTML = "";
-      container.hidden = true;
+      const reportOwner = (dataset.profiles || [])
+        .filter((profile) => profile.id !== activeProfile?.id && (profile.reports || []).length)
+        .sort((a, b) => (b.reports?.length || 0) - (a.reports?.length || 0))[0];
+      if (!reportOwner) {
+        container.innerHTML = "";
+        container.hidden = true;
+        return;
+      }
+      const ownerName = reportOwner.profile?.personName || reportOwner.name || "该人员";
+      const latestDate = [...reportOwner.reports].sort((a, b) => b.date.localeCompare(a.date))[0]?.date || "";
+      container.hidden = false;
+      container.innerHTML = `
+        <button class="report-owner-shortcut" type="button" data-open-report-owner="${esc(reportOwner.id)}">
+          <span class="report-owner-icon">报</span>
+          <span><strong>${esc(ownerName)} · ${reportOwner.reports.length} 份年度体检报告</strong><small>${esc(latestDate)} 最新 · 当前正在查看${esc(activeProfile?.profile?.personName || activeProfile?.name || "其他人员")}，点击切换到${esc(ownerName)}查看原报告与历年对比</small></span>
+          <b>查看报告档案 →</b>
+        </button>`;
+      container.querySelector("[data-open-report-owner]")?.addEventListener("click", () => {
+        switchProfile(reportOwner.id);
+        setTimeout(() => document.getElementById("reportArchive")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+      });
       return;
     }
     container.hidden = false;
