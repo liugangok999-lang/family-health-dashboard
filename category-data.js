@@ -828,6 +828,11 @@
   function renderReportArchive() {
     const container = document.getElementById("reportArchivePanel");
     if (!container) return;
+    if (!dedicatedReportPage) {
+      container.innerHTML = "";
+      container.hidden = true;
+      return;
+    }
     const reports = [...(activeProfile?.reports || [])].sort((a, b) => a.date.localeCompare(b.date));
     if (!reports.length) {
       const reportOwner = (dataset.profiles || [])
