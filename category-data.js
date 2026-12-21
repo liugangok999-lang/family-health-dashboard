@@ -881,9 +881,13 @@
                     <strong>${esc(item.value)} <i>${esc(item.unit || "")}</i></strong>
                   </span>`).join("")}
               </div>
-              <button class="report-open-button" type="button" data-report-open="${esc(report.id)}">
-                <span>查看原报告 PDF</span><b>↗</b>
-              </button>
+              ${window.HealthReportArchive?.open
+                ? `<button class="report-open-button" type="button" data-report-open="${esc(report.id)}">
+                    <span>浏览器打开原报告 PDF</span><b>↗</b>
+                  </button>`
+                : `<a class="report-open-button" href="${esc(report.attachmentHref || "#")}" target="_blank" rel="noopener">
+                    <span>浏览器打开原报告 PDF</span><b>↗</b>
+                  </a>`}
             </article>`).join("")}
         </div>
 
