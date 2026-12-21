@@ -17,6 +17,8 @@
   ];
 
   const params = new URLSearchParams(window.location.search);
+  const dedicatedReportPage = params.get("view") === "reports"
+    || window.location.pathname.endsWith("/medical-reports.html");
   const ui = {
     profileId: "",
     order: params.get("order") === "desc" ? "desc" : "asc",
@@ -156,8 +158,11 @@
       }];
     }
     const requestedId = params.get("profile");
+    const reportProfile = profiles.find((profile) => (profile.reports || []).length);
     const activeId = profiles.some((profile) => profile.id === requestedId)
       ? requestedId
+      : dedicatedReportPage && reportProfile
+        ? reportProfile.id
       : profiles.some((profile) => profile.id === next.activeProfileId)
         ? next.activeProfileId
         : profiles[0]?.id || "";
@@ -437,7 +442,10 @@
   function renderProfileTabs() {
     const container = document.getElementById("profileTabs");
     if (!container) return;
-    container.innerHTML = dataset.profiles.map((profile) => {
+    const profiles = dedicatedReportPage
+      ? dataset.profiles.filter((profile) => (profile.reports || []).length)
+      : dataset.profiles;
+    container.innerHTML = profiles.map((profile) => {
       const active = profile.id === dataset.activeProfileId;
       const name = profile.profile?.personName || profile.name || "未命名";
       return `<button class="profile-tab ${active ? "active" : ""}" type="button" data-profile-tab="${esc(profile.id)}" aria-pressed="${active}">
@@ -448,7 +456,19 @@
   }
 
   function availableExamDates() {
-    return [...new Set((activeProfile?.exams || []).map((exam) => exam.date).filter(Boolean))].sort();
+    const exams = dedicatedReportPage
+      ? (activeProfile?.exams || []).filter((exam) => exam.source === "report")
+      : (activeProfile?.exams || []);
+    return [...new Set(exams.map((exam) => exam.date).filter(Boolean))].sort();
+  }
+
+  function reportMetricIds() {
+    if (!dedicatedReportPage || !activeProfile) return null;
+    return new Set(
+      (activeProfile.exams || [])
+        .filter((exam) => exam.source === "report")
+        .flatMap((exam) => Object.keys(exam.values || {}))
+    );
   }
 
   function filteredExamDates() {
@@ -489,9 +509,14 @@
   function visibleCategoryData() {
     if (!activeProfile) return [];
     const query = ui.search.trim().toLowerCase();
+    const allowedMetricIds = reportMetricIds();
     return activeProfile.categories.filter((category) => !category.hidden).map((category) => {
       const categoryMatches = query && category.name.toLowerCase().includes(query);
-      const sourceMetrics = activeProfile.metrics.filter((metric) => metric.categoryId === category.id && !metric.hidden);
+      const sourceMetrics = activeProfile.metrics.filter((metric) =>
+        metric.categoryId === category.id
+        && !metric.hidden
+        && (!allowedMetricIds || allowedMetricIds.has(metric.id))
+      );
       let metrics = sourceMetrics;
       if (query && !categoryMatches) {
         metrics = sourceMetrics.filter((metric) => {
@@ -975,6 +1000,7 @@
 
   function renderAll() {
     activeProfile = getActiveProfile();
+    if (dedicatedReportPage) document.title = "体检报告 · 家庭健康看板";
     dataset.categories = activeProfile?.categories || [];
     dataset.metrics = activeProfile?.metrics || [];
     dataset.exams = activeProfile?.exams || [];
@@ -1019,6 +1045,7 @@
   function updateUrl() {
     const next = new URLSearchParams();
     next.set("profile", dataset.activeProfileId);
+    if (dedicatedReportPage) next.set("view", "reports");
     if (ui.order === "desc") next.set("order", "desc");
     if (ui.onlyRecorded) next.set("recorded", "1");
     try {
