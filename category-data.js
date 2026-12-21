@@ -453,6 +453,9 @@
         <span>${esc(name)}</span>
       </button>`;
     }).join("");
+    const selectedProfile = dataset.profiles.find((profile) => profile.id === dataset.activeProfileId);
+    const reportNav = document.querySelector?.("[data-report-nav]");
+    if (reportNav) reportNav.hidden = !(selectedProfile?.reports || []).length;
   }
 
   function availableExamDates() {

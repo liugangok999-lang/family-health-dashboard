@@ -1464,6 +1464,10 @@ body.theme-terracotta .category-title h2 {
   white-space: nowrap;
 }
 
+.top-nav-item[hidden] {
+  display: none !important;
+}
+
 .top-nav-item svg {
   width: 17px;
   height: 17px;

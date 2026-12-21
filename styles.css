@@ -3446,6 +3446,10 @@ body.theme-graphite .site-topbar {
   transition: background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
 }
 
+.top-nav-item[hidden] {
+  display: none !important;
+}
+
 .top-nav-item svg {
   width: 17px;
   height: 17px;

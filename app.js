@@ -827,6 +827,9 @@
         <span>${esc(name)}</span>
       </button>`;
     }).join("");
+    const activeProfile = profiles.find((profile) => profile.id === state.activeProfileId);
+    const reportNav = document.querySelector?.("[data-report-nav]");
+    if (reportNav) reportNav.hidden = !(activeProfile?.reports || []).length;
   }
 
   function pageTitle(view) {
