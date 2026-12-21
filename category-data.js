@@ -584,6 +584,7 @@
   }
 
   function renderMatrixTable(metrics, dates, category) {
+    if (dedicatedReportPage) return renderResponsiveReportMatrix(metrics, dates, category);
     return `
       <div class="table-scroll">
         <table class="matrix-table">
@@ -611,6 +612,50 @@
               </tr>`).join("")}
           </tbody>
         </table>
+      </div>`;
+  }
+
+  function renderResponsiveReportMatrix(metrics, dates, category) {
+    const dateNumber = new Map(availableExamDates().map((date, index) => [date, index + 1]));
+    return `
+      <div class="report-matrix-wrap">
+        ${metrics.map((metric) => {
+          const metricColor = metric.color || category.color || "var(--primary)";
+          return `<article class="report-matrix-row">
+            <header class="report-matrix-metric-head">
+              <div class="report-matrix-metric-name">
+                <i style="--metric-color:${esc(metricColor)}"></i>
+                <div>
+                  <strong>${esc(metric.name)}</strong>
+                  <span>${esc(metric.unit || "无单位")}${metric.description ? ` · ${esc(metric.description)}` : ""}</span>
+                </div>
+              </div>
+              <div class="report-matrix-reference">
+                <small>参考范围</small>
+                <strong>${esc(referenceText(metric))}${metric.unit ? ` ${esc(metric.unit)}` : ""}</strong>
+              </div>
+            </header>
+            <div class="report-matrix-values">
+              ${dates.map((date) => {
+                const exam = (activeProfile?.exams || []).find((item) => item.date === date);
+                const raw = exam ? valueOf(exam, metric.id) : undefined;
+                const status = getStatus(metric, raw);
+                const missing = status.code === "missing";
+                const title = `${date} · ${metric.name}：${missing ? "未记录" : `${formatValue(metric, raw)} ${metric.unit || ""}`} · ${status.label}`;
+                return `<div class="report-date-value ${status.code}" title="${esc(title)}">
+                  <div class="report-date-label">
+                    <strong>${esc(date)}</strong>
+                    <span>第 ${dateNumber.get(date) || "—"} 次</span>
+                  </div>
+                  <div class="report-date-result">
+                    <strong>${missing ? "—" : esc(formatValue(metric, raw))}${!missing && metric.unit ? ` <small>${esc(metric.unit)}</small>` : ""}</strong>
+                    <span>${esc(status.label)}</span>
+                  </div>
+                </div>`;
+              }).join("")}
+            </div>
+          </article>`;
+        }).join("")}
       </div>`;
   }
 

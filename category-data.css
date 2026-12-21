@@ -2869,3 +2869,210 @@ body.theme-terracotta .category-title h2 {
     padding: 14px;
   }
 }
+
+/* 体检报告指标矩阵：日期自动换行，避免新增报告后横向溢出 */
+.report-matrix-wrap {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  background: var(--surface-2);
+}
+
+.report-matrix-row {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius-md) + 2px);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  padding: 13px;
+}
+
+.report-matrix-metric-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 11px;
+}
+
+.report-matrix-metric-name {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.report-matrix-metric-name > i {
+  width: 4px;
+  height: 32px;
+  flex: 0 0 4px;
+  border-radius: 99px;
+  background: var(--metric-color);
+}
+
+.report-matrix-metric-name strong,
+.report-matrix-metric-name span {
+  display: block;
+}
+
+.report-matrix-metric-name strong {
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.report-matrix-metric-name span {
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.report-matrix-reference {
+  flex: 0 0 auto;
+  border-radius: 9px;
+  background: var(--surface-2);
+  padding: 6px 9px;
+  text-align: right;
+}
+
+.report-matrix-reference small,
+.report-matrix-reference strong {
+  display: block;
+  white-space: nowrap;
+}
+
+.report-matrix-reference small {
+  color: var(--ink-3);
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.report-matrix-reference strong {
+  color: var(--ink-2);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.report-matrix-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 8px;
+}
+
+.report-date-value {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--success);
+  border-radius: 10px;
+  background: var(--surface-2);
+  padding: 9px 10px;
+}
+
+.report-date-value.high,
+.report-date-value.low,
+.report-date-value.abnormal {
+  border-left-color: var(--danger);
+  background: color-mix(in srgb, var(--danger-soft) 46%, var(--surface));
+}
+
+.report-date-value.neutral {
+  border-left-color: var(--info);
+}
+
+.report-date-value.missing {
+  border-left-color: var(--line-strong);
+  opacity: .72;
+}
+
+.report-date-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.report-date-label strong {
+  color: var(--ink-2);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .015em;
+  white-space: nowrap;
+}
+
+.report-date-label span {
+  color: var(--ink-3);
+  font-size: 8px;
+  white-space: nowrap;
+}
+
+.report-date-result {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.report-date-result > strong {
+  min-width: 0;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.report-date-result > strong small {
+  color: var(--ink-3);
+  font-size: 8px;
+  font-weight: 600;
+}
+
+.report-date-result > span {
+  flex: 0 0 auto;
+  color: var(--success);
+  font-size: 8px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.report-date-value.high .report-date-result > strong,
+.report-date-value.high .report-date-result > span,
+.report-date-value.low .report-date-result > strong,
+.report-date-value.low .report-date-result > span,
+.report-date-value.abnormal .report-date-result > strong,
+.report-date-value.abnormal .report-date-result > span {
+  color: var(--danger);
+}
+
+.report-date-value.missing .report-date-result > strong,
+.report-date-value.missing .report-date-result > span,
+.report-date-value.neutral .report-date-result > span {
+  color: var(--ink-3);
+}
+
+@media (max-width: 560px) {
+  .report-matrix-wrap {
+    padding: 8px;
+  }
+
+  .report-matrix-row {
+    padding: 11px;
+  }
+
+  .report-matrix-metric-head {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .report-matrix-reference {
+    width: 100%;
+    text-align: left;
+  }
+
+  .report-matrix-values {
+    grid-template-columns: 1fr;
+  }
+}
