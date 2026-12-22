@@ -27,6 +27,7 @@
     onlyRecorded: params.get("recorded") === "1",
     onlySelected: params.get("selected") === "1",
     onlyAbnormal: params.get("abnormal") === "1",
+    metricPickerOpen: false,
     theme: localStorage.getItem(THEME_KEY) || "oat",
     dateMode: "all",
     rangeStart: "",
@@ -647,10 +648,9 @@
           </thead>
           <tbody>
             ${metrics.map((metric) => `
-              <tr class="${selectedMetricIds.has(metric.id) ? "metric-row-selected" : ""}">
+              <tr>
                 <td class="metric-cell">
                   <div class="metric-name">
-                    <input class="metric-select-check" type="checkbox" data-select-metric="${esc(metric.id)}" ${selectedMetricIds.has(metric.id) ? "checked" : ""} aria-label="勾选指标 ${esc(metric.name)}" title="${selectedMetricIds.has(metric.id) ? "取消勾选" : "勾选指标"}" />
                     <i class="metric-dot" style="--metric-color:${esc(metric.color || category.color)}"></i>
                     <div class="metric-copy">
                       <strong title="${esc(metric.name)}">${esc(metric.name)}</strong>
@@ -734,10 +734,9 @@
           <thead><tr><th class="metric-h">指标名称</th><th class="ref-h">个人参考范围</th><th class="date-h"><strong>历史记录</strong><span>暂无日期</span></th></tr></thead>
           <tbody>
             ${metrics.map((metric) => `
-              <tr class="${selectedMetricIds.has(metric.id) ? "metric-row-selected" : ""}">
+              <tr>
                 <td class="metric-cell">
                   <div class="metric-name">
-                    <input class="metric-select-check" type="checkbox" data-select-metric="${esc(metric.id)}" ${selectedMetricIds.has(metric.id) ? "checked" : ""} aria-label="勾选指标 ${esc(metric.name)}" title="${selectedMetricIds.has(metric.id) ? "取消勾选" : "勾选指标"}" />
                     <i class="metric-dot" style="--metric-color:${esc(metric.color || category.color)}"></i>
                     <div class="metric-copy"><strong>${esc(metric.name)}</strong><span>${esc(metric.unit || "无单位")}</span></div>
                   </div>
@@ -1103,6 +1102,162 @@
     });
   }
 
+  function renderMetricPicker() {
+    const container = document.getElementById("metricPickerPanel");
+    if (!container || dedicatedReportPage) return;
+    const categories = (activeProfile?.categories || [])
+      .filter((category) => !category.hidden)
+      .map((category) => ({
+        category,
+        metrics: (activeProfile?.metrics || []).filter(
+          (metric) => metric.categoryId === category.id && !metric.hidden
+        ),
+      }))
+      .filter((group) => group.metrics.length);
+    const optionCount = categories.reduce((sum, group) => sum + group.metrics.length, 0);
+    const availableIds = new Set(categories.flatMap((group) => group.metrics.map((metric) => metric.id)));
+    const selectedCount = [...selectedMetricIds].filter((id) => availableIds.has(id)).length;
+
+    container.innerHTML = `
+      <div class="metric-picker-head">
+        <div>
+          <span class="metric-picker-kicker">指标勾选</span>
+          <h2>先选择要持续查看的指标</h2>
+          <p>在这里按分类勾选，再点击“显示已勾选”；下方指标表格不再放置复选框。</p>
+        </div>
+        <div class="metric-picker-head-actions">
+          <span class="metric-picker-count">已选择 <strong id="metricPickerCount">${selectedCount}</strong> / ${optionCount} 项</span>
+          <button class="ghost-button metric-picker-toggle" type="button" id="toggleMetricPickerButton" aria-expanded="${ui.metricPickerOpen}">
+            ${ui.metricPickerOpen ? "收起指标勾选" : "设置勾选指标"}
+          </button>
+        </div>
+      </div>
+      ${ui.metricPickerOpen ? `
+        <div class="metric-picker-body">
+          <div class="metric-picker-tools">
+            <label class="metric-picker-search">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 1-4.6 11.1L2.8 18.2 1.4 16.8l3.1-3.1A6.5 6.5 0 0 1 10.5 4Zm0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Z"/></svg>
+              <input id="metricPickerSearch" type="search" placeholder="搜索指标或分类…" autocomplete="off" />
+            </label>
+            <button class="ghost-button" type="button" id="metricPickerSelectVisible">全选当前结果</button>
+            <button class="ghost-button" type="button" id="metricPickerClear">清空勾选</button>
+            <button class="action-button metric-picker-apply" type="button" id="metricPickerApply">显示已勾选并收起</button>
+          </div>
+          <div class="metric-picker-groups">
+            ${categories.map(({ category, metrics }) => `
+              <section class="metric-picker-group" data-picker-group data-group-name="${esc(category.name.toLowerCase())}">
+                <header>
+                  <span><i style="background:${esc(category.color)}"></i><strong>${esc(category.name)}</strong></span>
+                  <small>${metrics.length} 项</small>
+                </header>
+                <div class="metric-picker-options">
+                  ${metrics.map((metric) => {
+                    const selected = selectedMetricIds.has(metric.id);
+                    const recordCount = (activeProfile?.exams || []).filter((exam) => {
+                      const value = valueOf(exam, metric.id);
+                      return value !== undefined && value !== null && String(value).trim() !== "";
+                    }).length;
+                    const searchText = `${category.name} ${metric.name} ${metric.unit || ""}`.toLowerCase();
+                    return `<label class="metric-picker-option ${selected ? "selected" : ""}" data-picker-option data-search-text="${esc(searchText)}">
+                      <input type="checkbox" data-picker-metric="${esc(metric.id)}" ${selected ? "checked" : ""} />
+                      <span class="metric-picker-checkmark" aria-hidden="true"></span>
+                      <span class="metric-picker-option-copy">
+                        <strong>${esc(metric.name)}</strong>
+                        <small>${esc(metric.unit || "无单位")} · ${recordCount ? `${recordCount} 次记录` : "暂无记录"}</small>
+                      </span>
+                    </label>`;
+                  }).join("")}
+                </div>
+              </section>`).join("")}
+          </div>
+        </div>` : ""}`;
+
+    const refreshControls = () => {
+      const count = [...selectedMetricIds].filter((id) => availableIds.has(id)).length;
+      const pickerCount = document.getElementById("metricPickerCount");
+      if (pickerCount) pickerCount.textContent = String(count);
+      updateMetricFilterControls();
+    };
+
+    const rerenderFilteredMatrices = () => {
+      const visibleData = visibleCategoryData();
+      renderCategoryNav(visibleData);
+      renderMatrices(visibleData);
+    };
+
+    container.querySelector("#toggleMetricPickerButton")?.addEventListener("click", () => {
+      ui.metricPickerOpen = !ui.metricPickerOpen;
+      renderMetricPicker();
+      if (ui.metricPickerOpen) {
+        setTimeout(() => document.getElementById("metricPickerSearch")?.focus(), 30);
+      }
+    });
+
+    if (!ui.metricPickerOpen) return;
+
+    container.querySelectorAll("[data-picker-metric]").forEach((input) => {
+      input.addEventListener("change", () => {
+        const metricId = input.dataset.pickerMetric;
+        if (input.checked) selectedMetricIds.add(metricId);
+        else selectedMetricIds.delete(metricId);
+        input.closest("[data-picker-option]")?.classList.toggle("selected", input.checked);
+        persistSelectedMetrics();
+        refreshControls();
+        if (ui.onlySelected) rerenderFilteredMatrices();
+      });
+    });
+
+    const search = container.querySelector("#metricPickerSearch");
+    search?.addEventListener("input", () => {
+      const query = search.value.trim().toLowerCase();
+      container.querySelectorAll("[data-picker-group]").forEach((group) => {
+        let visibleCount = 0;
+        group.querySelectorAll("[data-picker-option]").forEach((option) => {
+          const matched = !query || option.dataset.searchText.includes(query);
+          option.hidden = !matched;
+          if (matched) visibleCount += 1;
+        });
+        group.hidden = visibleCount === 0;
+      });
+    });
+
+    container.querySelector("#metricPickerSelectVisible")?.addEventListener("click", () => {
+      container.querySelectorAll("[data-picker-option]:not([hidden]) [data-picker-metric]").forEach((input) => {
+        input.checked = true;
+        input.closest("[data-picker-option]")?.classList.add("selected");
+        selectedMetricIds.add(input.dataset.pickerMetric);
+      });
+      persistSelectedMetrics();
+      refreshControls();
+      if (ui.onlySelected) rerenderFilteredMatrices();
+    });
+
+    container.querySelector("#metricPickerClear")?.addEventListener("click", () => {
+      selectedMetricIds.clear();
+      container.querySelectorAll("[data-picker-metric]").forEach((input) => {
+        input.checked = false;
+        input.closest("[data-picker-option]")?.classList.remove("selected");
+      });
+      persistSelectedMetrics();
+      refreshControls();
+      if (ui.onlySelected) rerenderFilteredMatrices();
+    });
+
+    container.querySelector("#metricPickerApply")?.addEventListener("click", () => {
+      if (selectedMetricIds.size === 0) {
+        showToast("请先勾选需要显示的指标", "error");
+        return;
+      }
+      ui.onlySelected = true;
+      ui.metricPickerOpen = false;
+      updateUrl();
+      rerenderFilteredMatrices();
+      renderMetricPicker();
+      updateMetricFilterControls();
+      showToast(`已显示勾选的 ${selectedMetricIds.size} 项指标`);
+    });
+  }
+
   function renderAll() {
     activeProfile = getActiveProfile();
     if (dedicatedReportPage) document.title = "体检报告 · 家庭健康看板";
@@ -1113,6 +1268,7 @@
     renderProfileTabs();
     renderReportArchive();
     renderDateFilter();
+    renderMetricPicker();
     const visibleData = visibleCategoryData();
     renderCategoryNav(visibleData);
     renderMatrices(visibleData);
@@ -1136,6 +1292,7 @@
     ui.trendMetricId = "";
     ui.onlySelected = false;
     ui.onlyAbnormal = false;
+    ui.metricPickerOpen = false;
     syncSelectedMetricsForActiveProfile();
     saveDataset();
     updateUrl();
@@ -1251,6 +1408,7 @@
       const visibleData = visibleCategoryData();
       renderCategoryNav(visibleData);
       renderMatrices(visibleData);
+      renderMetricPicker();
       updateMetricFilterControls();
     });
     document.getElementById("onlyAbnormalToggle").addEventListener("change", (event) => {
@@ -1268,21 +1426,8 @@
       const visibleData = visibleCategoryData();
       renderCategoryNav(visibleData);
       renderMatrices(visibleData);
+      renderMetricPicker();
       showToast("已清空勾选指标");
-    });
-    document.getElementById("matrixSections").addEventListener("change", (event) => {
-      const input = event.target.closest?.("[data-select-metric]");
-      if (!input) return;
-      const metricId = input.dataset.selectMetric;
-      if (input.checked) selectedMetricIds.add(metricId);
-      else selectedMetricIds.delete(metricId);
-      persistSelectedMetrics();
-      updateMetricFilterControls();
-      if (ui.onlySelected) {
-        const visibleData = visibleCategoryData();
-        renderCategoryNav(visibleData);
-        renderMatrices(visibleData);
-      }
     });
     document.querySelectorAll("[data-order]").forEach((button) => {
       button.addEventListener("click", () => {
