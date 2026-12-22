@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="家庭健康看板：按分类查看每位家庭成员的体检指标，并按体检日期依次排列。" />
     <title>全部指标 · 家庭健康看板</title>
-    <link rel="stylesheet" href="./category-data.css?v=3549318ead" />
+    <link rel="stylesheet" href="./category-data.css?v=4a97eb736e" />
   </head>
   <body class="theme-oat">
     <header class="topbar site-topbar">
@@ -74,6 +74,17 @@
               <span class="toggle-ui"></span>
               <span>只看有记录的指标</span>
             </label>
+            <label class="toggle-control">
+              <input type="checkbox" id="onlySelectedToggle" />
+              <span class="toggle-ui"></span>
+              <span>只看已勾选 <b class="selected-metric-count" id="selectedMetricCount">0</b></span>
+            </label>
+            <label class="toggle-control">
+              <input type="checkbox" id="onlyAbnormalToggle" />
+              <span class="toggle-ui"></span>
+              <span>只看异常指标</span>
+            </label>
+            <button class="ghost-button selection-clear-button" type="button" id="clearSelectedMetricsButton">清空勾选</button>
             <button class="action-button" type="button" id="exportCsvButton">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4h2v8l3-3 1.4 1.4L12 15.8l-5.4-5.4L8 9l3 3V4ZM5 18h14v2H5v-2Z"/></svg>
               导出当前视图
@@ -93,6 +104,6 @@
     </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script src="./secure-bootstrap.js?v=3549318ead" data-app="./category-data.js?v=3549318ead"></script>
+    <script src="./secure-bootstrap.js?v=4a97eb736e" data-app="./category-data.js?v=4a97eb736e"></script>
   </body>
 </html>
