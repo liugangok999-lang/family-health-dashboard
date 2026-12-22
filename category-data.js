@@ -3,6 +3,7 @@
 
   const STORAGE_KEY = "body-metrics-dashboard-v1";
   const THEME_KEY = "body-metrics-dashboard-theme";
+  const SELECTED_METRICS_KEY = "body-metrics-dashboard-selected-metrics-v1";
   const THEMES = [
     { id: "oat", name: "燕麦晨光", color: "#2f6b55" },
     { id: "ocean", name: "海盐蓝调", color: "#087b99" },
@@ -24,6 +25,8 @@
     order: params.get("order") === "desc" ? "desc" : "asc",
     search: "",
     onlyRecorded: params.get("recorded") === "1",
+    onlySelected: params.get("selected") === "1",
+    onlyAbnormal: params.get("abnormal") === "1",
     theme: localStorage.getItem(THEME_KEY) || "oat",
     dateMode: "all",
     rangeStart: "",
@@ -34,6 +37,11 @@
 
   let dataset = loadDataset();
   let activeProfile = getActiveProfile();
+  let selectedMetricMap = loadSelectedMetricMap();
+  let selectedMetricIds = new Set(selectedMetricMap[dataset.activeProfileId] || []);
+  let stickyMatrixSource = null;
+  let stickyMatrixBar = null;
+  let stickyHeaderFrame = 0;
 
   function loadDataset() {
     try {
@@ -283,6 +291,44 @@
     return dataset.profiles.find((profile) => profile.id === dataset.activeProfileId) || dataset.profiles[0] || null;
   }
 
+  function loadSelectedMetricMap() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(SELECTED_METRICS_KEY) || "{}");
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function persistSelectedMetrics() {
+    if (!activeProfile?.id) return;
+    selectedMetricMap[activeProfile.id] = [...selectedMetricIds];
+    try {
+      localStorage.setItem(SELECTED_METRICS_KEY, JSON.stringify(selectedMetricMap));
+    } catch {
+      // Selection still works for the current page when browser storage is unavailable.
+    }
+  }
+
+  function syncSelectedMetricsForActiveProfile() {
+    if (!activeProfile?.id) {
+      selectedMetricIds = new Set();
+      return;
+    }
+    selectedMetricIds = new Set(selectedMetricMap[activeProfile.id] || []);
+  }
+
+  function metricHasAbnormalInFilteredDates(metric) {
+    if (!activeProfile || !metric) return false;
+    const allowedDates = new Set(filteredExamDates());
+    return (activeProfile.exams || []).some((exam) => {
+      if (!allowedDates.has(exam.date)) return false;
+      const raw = valueOf(exam, metric.id);
+      if (raw === null || raw === undefined || String(raw).trim() === "") return false;
+      return ["high", "low", "abnormal"].includes(getStatus(metric, raw).code);
+    });
+  }
+
   function esc(value) {
     return String(value ?? "")
       .replaceAll("&", "&amp;")
@@ -526,6 +572,8 @@
           return `${metric.name} ${metric.unit} ${metric.description || ""}`.toLowerCase().includes(query);
         });
       }
+      if (ui.onlySelected) metrics = metrics.filter((metric) => selectedMetricIds.has(metric.id));
+      if (ui.onlyAbnormal) metrics = metrics.filter((metric) => metricHasAbnormalInFilteredDates(metric));
       if (ui.onlyRecorded) metrics = metrics.filter((metric) => metricHasHistory(metric.id));
       return { category, metrics, dates: categoryDates(category.id) };
     }).filter((entry) => entry.metrics.length > 0);
@@ -548,18 +596,20 @@
   function renderMatrices(visibleData) {
     const container = document.getElementById("matrixSections");
     if (!visibleData.length) {
-      const hasFilters = ui.search.trim() || ui.onlyRecorded;
+      const hasFilters = ui.search.trim() || ui.onlyRecorded || ui.onlySelected || ui.onlyAbnormal;
+      const noSelection = ui.onlySelected && selectedMetricIds.size === 0;
       container.innerHTML = `
         <div class="global-empty">
           <div class="empty-category-icon">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v3H4V5Zm0 5h16v9H4v-9Zm3 3v2h4v-2H7Zm6 0v2h4v-2h-4Z"/></svg>
           </div>
-          <h2>${hasFilters ? "没有符合条件的指标" : "当前档案还没有分类指标"}</h2>
-          <p>${hasFilters ? "可以清空搜索词，或关闭“只看有记录的指标”。" : "可以先去“数据维护”新增体检或导入资料，再回来查看全部指标。"}</p>
+          <h2>${noSelection ? "还没有勾选指标" : hasFilters ? "没有符合条件的指标" : "当前档案还没有分类指标"}</h2>
+          <p>${noSelection ? "先关闭“只看已勾选”，在指标名称前勾选要持续查看的项目。" : hasFilters ? "可以清空搜索词，或调整日期、异常和勾选筛选条件。" : "可以先去“数据维护”新增体检或导入资料，再回来查看全部指标。"}</p>
         </div>`;
       return;
     }
     container.innerHTML = visibleData.map(({ category, metrics, dates }) => renderCategoryCard(category, metrics, dates)).join("");
+    scheduleStickyMatrixHeader();
   }
 
   function renderCategoryCard(category, metrics, dates) {
@@ -597,9 +647,10 @@
           </thead>
           <tbody>
             ${metrics.map((metric) => `
-              <tr>
+              <tr class="${selectedMetricIds.has(metric.id) ? "metric-row-selected" : ""}">
                 <td class="metric-cell">
                   <div class="metric-name">
+                    <input class="metric-select-check" type="checkbox" data-select-metric="${esc(metric.id)}" ${selectedMetricIds.has(metric.id) ? "checked" : ""} aria-label="勾选指标 ${esc(metric.name)}" title="${selectedMetricIds.has(metric.id) ? "取消勾选" : "勾选指标"}" />
                     <i class="metric-dot" style="--metric-color:${esc(metric.color || category.color)}"></i>
                     <div class="metric-copy">
                       <strong title="${esc(metric.name)}">${esc(metric.name)}</strong>
@@ -683,9 +734,10 @@
           <thead><tr><th class="metric-h">指标名称</th><th class="ref-h">个人参考范围</th><th class="date-h"><strong>历史记录</strong><span>暂无日期</span></th></tr></thead>
           <tbody>
             ${metrics.map((metric) => `
-              <tr>
+              <tr class="${selectedMetricIds.has(metric.id) ? "metric-row-selected" : ""}">
                 <td class="metric-cell">
                   <div class="metric-name">
+                    <input class="metric-select-check" type="checkbox" data-select-metric="${esc(metric.id)}" ${selectedMetricIds.has(metric.id) ? "checked" : ""} aria-label="勾选指标 ${esc(metric.name)}" title="${selectedMetricIds.has(metric.id) ? "取消勾选" : "勾选指标"}" />
                     <i class="metric-dot" style="--metric-color:${esc(metric.color || category.color)}"></i>
                     <div class="metric-copy"><strong>${esc(metric.name)}</strong><span>${esc(metric.unit || "无单位")}</span></div>
                   </div>
@@ -1067,12 +1119,14 @@
     renderTrendSection();
     document.getElementById("searchInput").value = ui.search;
     document.getElementById("onlyRecordedToggle").checked = ui.onlyRecorded;
+    updateMetricFilterControls();
     document.querySelectorAll("[data-order]").forEach((button) => button.classList.toggle("active", button.dataset.order === ui.order));
   }
 
   function switchProfile(profileId) {
     const target = dataset.profiles.find((profile) => profile.id === profileId);
     if (!target) return;
+    persistSelectedMetrics();
     dataset.activeProfileId = target.id;
     dataset.profile = target.profile;
     dataset.categories = target.categories;
@@ -1080,6 +1134,9 @@
     dataset.exams = target.exams;
     resetDateFilter();
     ui.trendMetricId = "";
+    ui.onlySelected = false;
+    ui.onlyAbnormal = false;
+    syncSelectedMetricsForActiveProfile();
     saveDataset();
     updateUrl();
     renderAll();
@@ -1101,6 +1158,8 @@
     if (dedicatedReportPage) next.set("view", "reports");
     if (ui.order === "desc") next.set("order", "desc");
     if (ui.onlyRecorded) next.set("recorded", "1");
+    if (ui.onlySelected) next.set("selected", "1");
+    if (ui.onlyAbnormal) next.set("abnormal", "1");
     try {
       history.replaceState(null, "", `${window.location.pathname}?${next.toString()}`);
     } catch {
@@ -1186,6 +1245,45 @@
       renderCategoryNav(visibleData);
       renderMatrices(visibleData);
     });
+    document.getElementById("onlySelectedToggle").addEventListener("change", (event) => {
+      ui.onlySelected = event.target.checked;
+      updateUrl();
+      const visibleData = visibleCategoryData();
+      renderCategoryNav(visibleData);
+      renderMatrices(visibleData);
+      updateMetricFilterControls();
+    });
+    document.getElementById("onlyAbnormalToggle").addEventListener("change", (event) => {
+      ui.onlyAbnormal = event.target.checked;
+      updateUrl();
+      const visibleData = visibleCategoryData();
+      renderCategoryNav(visibleData);
+      renderMatrices(visibleData);
+      updateMetricFilterControls();
+    });
+    document.getElementById("clearSelectedMetricsButton").addEventListener("click", () => {
+      selectedMetricIds.clear();
+      persistSelectedMetrics();
+      updateMetricFilterControls();
+      const visibleData = visibleCategoryData();
+      renderCategoryNav(visibleData);
+      renderMatrices(visibleData);
+      showToast("已清空勾选指标");
+    });
+    document.getElementById("matrixSections").addEventListener("change", (event) => {
+      const input = event.target.closest?.("[data-select-metric]");
+      if (!input) return;
+      const metricId = input.dataset.selectMetric;
+      if (input.checked) selectedMetricIds.add(metricId);
+      else selectedMetricIds.delete(metricId);
+      persistSelectedMetrics();
+      updateMetricFilterControls();
+      if (ui.onlySelected) {
+        const visibleData = visibleCategoryData();
+        renderCategoryNav(visibleData);
+        renderMatrices(visibleData);
+      }
+    });
     document.querySelectorAll("[data-order]").forEach((button) => {
       button.addEventListener("click", () => {
         ui.order = button.dataset.order;
@@ -1197,6 +1295,117 @@
       });
     });
     document.getElementById("exportCsvButton").addEventListener("click", exportCurrentView);
+    window.addEventListener?.("scroll", scheduleStickyMatrixHeader, { passive: true });
+    window.addEventListener?.("resize", scheduleStickyMatrixHeader);
+    document.addEventListener?.("scroll", scheduleStickyMatrixHeader, { capture: true, passive: true });
+  }
+
+  function updateMetricFilterControls() {
+    const selectedToggle = document.getElementById("onlySelectedToggle");
+    const abnormalToggle = document.getElementById("onlyAbnormalToggle");
+    const count = document.getElementById("selectedMetricCount");
+    const clearButton = document.getElementById("clearSelectedMetricsButton");
+    if (selectedToggle) selectedToggle.checked = ui.onlySelected;
+    if (abnormalToggle) abnormalToggle.checked = ui.onlyAbnormal;
+    if (count) count.textContent = String(selectedMetricIds.size);
+    if (clearButton) {
+      clearButton.disabled = selectedMetricIds.size === 0;
+      clearButton.setAttribute("aria-disabled", String(selectedMetricIds.size === 0));
+    }
+  }
+
+  function scheduleStickyMatrixHeader() {
+    const frame = window.requestAnimationFrame || globalThis.requestAnimationFrame;
+    const cancel = window.cancelAnimationFrame || globalThis.cancelAnimationFrame;
+    if (!frame) return;
+    if (stickyHeaderFrame && cancel) cancel(stickyHeaderFrame);
+    stickyHeaderFrame = frame(() => {
+      stickyHeaderFrame = 0;
+      updateStickyMatrixHeader();
+    });
+  }
+
+  function ensureStickyMatrixBar() {
+    if (stickyMatrixBar) return stickyMatrixBar;
+    stickyMatrixBar = document.createElement("div");
+    stickyMatrixBar.id = "matrixStickyHeader";
+    stickyMatrixBar.className = "matrix-sticky-header";
+    stickyMatrixBar.setAttribute("aria-hidden", "true");
+    stickyMatrixBar.hidden = true;
+    document.body.appendChild(stickyMatrixBar);
+    return stickyMatrixBar;
+  }
+
+  function buildStickyMatrixHeader(scroller, table) {
+    const bar = ensureStickyMatrixBar();
+    const head = table.querySelector("thead");
+    if (!head) return;
+    const widths = [...head.querySelectorAll("th")].map((cell) => cell.getBoundingClientRect().width);
+    const cloneTable = table.cloneNode(false);
+    cloneTable.classList.add("matrix-sticky-table");
+    cloneTable.style.width = `${table.scrollWidth}px`;
+    const cloneHead = head.cloneNode(true);
+    [...cloneHead.querySelectorAll("th")].forEach((cell, index) => {
+      const width = widths[index];
+      if (width) {
+        cell.style.width = `${width}px`;
+        cell.style.minWidth = `${width}px`;
+        cell.style.maxWidth = `${width}px`;
+      }
+    });
+    cloneTable.appendChild(cloneHead);
+    bar.replaceChildren(cloneTable);
+    stickyMatrixSource = table;
+  }
+
+  function updateStickyMatrixHeader() {
+    const scrollers = [...document.querySelectorAll(".matrix-card .table-scroll")];
+    if (!scrollers.length) {
+      if (stickyMatrixBar) stickyMatrixBar.hidden = true;
+      stickyMatrixSource = null;
+      return;
+    }
+    const topbar = document.querySelector(".topbar.site-topbar");
+    const stickyTop = topbar && getComputedStyle(topbar).position === "sticky"
+      ? Math.max(0, Math.round(topbar.getBoundingClientRect().bottom))
+      : 0;
+    let activeScroller = null;
+    for (const scroller of scrollers) {
+      const rect = scroller.getBoundingClientRect();
+      const headHeight = scroller.querySelector("thead")?.getBoundingClientRect().height || 0;
+      if (rect.top <= stickyTop && rect.bottom > stickyTop + headHeight) {
+        activeScroller = scroller;
+        break;
+      }
+    }
+    const bar = ensureStickyMatrixBar();
+    if (!activeScroller) {
+      bar.hidden = true;
+      stickyMatrixSource = null;
+      return;
+    }
+    const table = activeScroller.querySelector(".matrix-table");
+    const head = table?.querySelector("thead");
+    if (!table || !head) {
+      bar.hidden = true;
+      return;
+    }
+    if (stickyMatrixSource !== table || !bar.querySelector(".matrix-sticky-table")) {
+      buildStickyMatrixHeader(activeScroller, table);
+    }
+    const rect = activeScroller.getBoundingClientRect();
+    const headHeight = head.getBoundingClientRect().height;
+    bar.hidden = false;
+    bar.style.top = `${stickyTop}px`;
+    bar.style.left = `${Math.max(0, rect.left)}px`;
+    bar.style.width = `${Math.min(window.innerWidth - Math.max(0, rect.left), rect.width)}px`;
+    bar.style.height = `${headHeight}px`;
+    const cloneTable = bar.querySelector(".matrix-sticky-table");
+    if (cloneTable) {
+      cloneTable.style.transform = `translateX(${-activeScroller.scrollLeft}px)`;
+      const metricHead = cloneTable.querySelector("th.metric-h");
+      if (metricHead) metricHead.style.transform = `translateX(${activeScroller.scrollLeft}px)`;
+    }
   }
 
   function init() {
