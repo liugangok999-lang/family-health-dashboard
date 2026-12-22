@@ -589,6 +589,32 @@ main {
   transform: translateX(12px);
 }
 
+.selected-metric-count {
+  display: inline-grid;
+  min-width: 18px;
+  height: 18px;
+  place-items: center;
+  margin-left: 3px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary-deep);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  padding: 0 5px;
+}
+
+.selection-clear-button {
+  min-height: 32px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  white-space: nowrap;
+}
+
+.selection-clear-button:disabled {
+  cursor: not-allowed;
+  opacity: .45;
+}
+
 .action-button {
   display: inline-flex;
   height: 40px;
@@ -837,10 +863,61 @@ body.theme-midnight .action-button {
   background: var(--sticky-bg);
 }
 
+.matrix-sticky-header {
+  position: fixed;
+  z-index: 46;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--ink) 12%, transparent);
+  pointer-events: none;
+}
+
+.matrix-sticky-header[hidden] {
+  display: none;
+}
+
+.matrix-sticky-table {
+  position: relative;
+  margin: 0;
+  will-change: transform;
+}
+
+.matrix-sticky-header .matrix-table thead th {
+  position: relative;
+  z-index: auto;
+  top: auto;
+  left: auto;
+  background: var(--surface-2);
+}
+
+.matrix-sticky-header .matrix-table thead th.metric-h {
+  z-index: 1;
+  will-change: transform;
+}
+
 .metric-name {
   display: flex;
   align-items: center;
   gap: 9px;
+}
+
+.metric-select-check {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  margin: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.metric-row-selected td.metric-cell,
+.metric-row-selected:hover td.metric-cell {
+  background: color-mix(in srgb, var(--primary-soft) 56%, var(--surface));
+}
+
+.metric-row-selected td {
+  background: color-mix(in srgb, var(--primary-soft) 22%, var(--surface));
 }
 
 .metric-dot {
